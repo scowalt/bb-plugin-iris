@@ -7,6 +7,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -36,3 +37,7 @@ jobs:
         run: npm run check:drift -- --check-chunks
       - name: Lint (warnings are reported, not failed)
         run: npm run lint
+      - name: Build the plugin with bb
+        run: npx --yes -p bb-app@0.50.1 bb plugin build
+      - name: Prebuilt chunks survive the bb build
+        run: test -f dist/lazy/manifest.json
