@@ -8,6 +8,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -51,6 +52,8 @@ jobs:
         run: npm install --global "bb-app@${BB_APP_VERSION}" --ignore-scripts --no-audit --no-fund && bb --version
       - name: Build the plugin
         run: bb plugin build .
+      - name: Prebuilt chunks survive the bb build
+        run: test -f dist/lazy/manifest.json
 
   # Whether the @get-bb/plugin-sdk pin and the shimmed type packages match what
   # the latest bb ships. Not a required check: a new bb release turns it red

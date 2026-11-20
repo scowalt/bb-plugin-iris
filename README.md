@@ -2,6 +2,8 @@
 
 **Live, interactive UI in every agent reply.** Iris is a [bb](https://getbb.app) plugin: agents write a short `iris` block, and bb draws it as a card with charts to hover, sliders that recompute and pickers that wait for you.
 
+> This is [scowalt](https://github.com/scowalt)'s fork of [vburojevic/bb-plugin-iris](https://github.com/vburojevic/bb-plugin-iris), rebased onto upstream daily. Its only change is an **Ask timeout** setting: how long an `iris_ask` picker waits when the agent sets no timeout of its own (upstream always waits 1 hour).
+
 ```sh
 bb plugin install iris
 ```
