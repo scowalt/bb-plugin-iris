@@ -5,7 +5,7 @@
 // registry can outlive a broken plugin generation and fail reloads.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { ASK_DESCRIPTION, ASK_PARAMETERS, askLabels } from "../core/ask";
+import { ASK_DESCRIPTION, ASK_PARAMETERS, askLabels, askTimeoutMs } from "../core/ask";
 import { ASK_INSTRUCTIONS, CODE_WORK_INSTRUCTIONS, docsFor, exampleFamilies, examplesForGroups, indexSections, mainInstructions, type Stance } from "../core/prompt";
 import { check, formatReport } from "../core/check";
 import type { Cards } from "./cards";
@@ -76,7 +76,7 @@ function summarize(value: unknown): string {
   }
 }
 
-export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: () => Rollout; checks: Checks; pins: Pins; cards: Cards }) {
+export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: () => Rollout; askTimeout: () => Promise<unknown>; checks: Checks; pins: Pins; cards: Cards }) {
   const { checks, pins, cards } = deps;
   const [docsIndex, examplesIndex] = indexSections();
   const families = exampleFamilies();
@@ -143,7 +143,7 @@ export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: 
           rendererId: "iris-ask",
           title,
           payload: source ? { title, source } : react ? { title, react } : { title, html: html ?? "" },
-          timeoutMs: (timeoutMinutes ?? 60) * 60_000,
+          timeoutMs: askTimeoutMs(await deps.askTimeout(), timeoutMinutes),
           presentation: { label: askLabels(title) },
           describeSubmission: (value) => ({ title: askLabels(title).completed, detail: summarize(value) }),
         },

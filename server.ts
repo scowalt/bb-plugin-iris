@@ -6,6 +6,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { CATALOG } from "./core/catalog";
 import type { Stance } from "./core/prompt";
+import { ASK_TIMEOUTS, DEFAULT_ASK_TIMEOUT } from "./core/ask";
 import { cardsContract, pinsContract } from "./shared/pins-rpc";
 import { createProjectSource } from "./project-source";
 import { createBbSource } from "./bb-source";
@@ -55,6 +56,13 @@ export default async function plugin(bb: BbPluginApi) {
       label: "Web lookups",
       description: "Maps, place search and photos, fetched by Iris's server from OpenStreetMap, Photon and Wikimedia Commons and cached here. Off: Iris makes no web requests, maps show only their list of places and photos stay hidden.",
       default: true,
+    },
+    askTimeout: {
+      type: "select",
+      label: "Ask timeout",
+      description: "How long an iris_ask picker waits for your answer when the agent doesn't set its own timeout.",
+      options: Object.keys(ASK_TIMEOUTS),
+      default: DEFAULT_ASK_TIMEOUT,
     },
   });
   const initial = await settings.get();
@@ -118,6 +126,6 @@ export default async function plugin(bb: BbPluginApi) {
     return;
   }
 
-  registerTools(bb, { stance, rollout: () => rollout, checks, pins, cards });
+  registerTools(bb, { stance, rollout: () => rollout, askTimeout: async () => (await settings.get()).askTimeout, checks, pins, cards });
   bb.log.info(`Iris loaded: ${CATALOG.length} components, stance ${stance}`);
 }
