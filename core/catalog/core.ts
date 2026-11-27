@@ -58,6 +58,7 @@ export const LAYOUT = [
     props: { bind: p.bind("Optional state holding the open tab's label", { required: false }) },
     children: "nodes",
     childrenDoc: "<Tab label=\"...\"> elements",
+    items: "Tab",
     example: `<Tabs>\n  <Tab label="Chart"><Text>Chart here</Text></Tab>\n  <Tab label="Table"><Text>Table here</Text></Tab>\n</Tabs>`,
   }),
   component({

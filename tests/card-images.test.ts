@@ -27,6 +27,11 @@ describe("a card's images", () => {
     expect(list[3].alt).toBe("a-open.png");
   });
 
+  it("finds the images of variants made by list.map, each with its own option", () => {
+    const { list } = images(`<state pick="Red" /><Variants bind="pick">{["Red", "Blue"].map((c) => <Variant value={c} label={c}><Image src={c + ".png"} /></Variant>)}</Variants>`);
+    expect(list.map((i) => [i.src, i.choice?.value])).toEqual([["Red.png", "Red"], ["Blue.png", "Blue"]]);
+  });
+
   it("offers no pick when the variants write no state", () => {
     const { list } = images(`<Variants><Variant label="A"><Image src="a.png" /></Variant></Variants>`);
     expect(list[0].group).toBe("A");

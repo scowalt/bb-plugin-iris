@@ -3,12 +3,14 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ElementNode } from "../core/ast";
-import { toText } from "../core/evaluate";
-import { AppFrame, Glyph, cn, findComponent, renderNodes, str, useEnv } from "@iris/ui";
+import { childItems } from "../core/children";
+import { type Scope, toText } from "../core/evaluate";
+import { AppFrame, Glyph, cn, renderNodes, str, useEnv } from "@iris/ui";
 import type { ViewProps } from "../ui/render";
 
 interface Shown {
   node: ElementNode;
+  scope: Scope;
   value: unknown;
   label: string;
   detail?: string;
@@ -21,13 +23,13 @@ const same = (a: unknown, b: unknown) => a === b || (a != null && b != null && t
 export function VariantsView({ props, node, scope }: ViewProps) {
   const env = useEnv();
   const bind = str(props.bind);
-  const items: Shown[] = node.children
-    .filter((c): c is ElementNode => c.kind === "element" && findComponent(c.name)?.name === "Variant")
+  const items: Shown[] = childItems(node.children, scope, env.runtime, "Variant")
     .map((c, k) => {
-      const { props: vp } = env.runtime.props(c, scope);
+      const { props: vp } = env.runtime.props(c.node, c.scope);
       const label = str(vp.label) ?? `Option ${k + 1}`;
       return {
-        node: c,
+        node: c.node,
+        scope: c.scope,
         value: vp.value ?? label,
         label,
         detail: str(vp.detail),
@@ -120,7 +122,7 @@ export function VariantsView({ props, node, scope }: ViewProps) {
           </div>
         ) : (
           <div key={active} className="flex min-w-0 flex-col gap-3 rounded-[14px] p-3 shadow-[0_0_0_1px_var(--border)]">
-            {renderNodes(shown.node.children, scope)}
+            {renderNodes(shown.node.children, shown.scope)}
           </div>
         )}
       </div>

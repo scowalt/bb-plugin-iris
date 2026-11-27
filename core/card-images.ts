@@ -3,6 +3,7 @@
 // tabs that aren't open.
 import type { ElementNode, Node } from "./ast";
 import { findComponent } from "./catalog/runtime";
+import { childItems } from "./children";
 import { normalizePairs } from "./compare";
 import { type Scope, isElementValue, toText } from "./evaluate";
 import { normalizeCompareImages } from "./evidence";
@@ -123,12 +124,11 @@ export function collectCardImages(runtime: CardRuntime, nodes: readonly Node[] =
     if (name === "Variants") {
       const bind = text(props.bind);
       let k = 0;
-      for (const c of node.children) {
-        if (c.kind !== "element" || findComponent(c.name)?.name !== "Variant") continue;
-        const { props: vp } = runtime.props(c, at);
+      for (const c of childItems(node.children, at, runtime, "Variant")) {
+        const { props: vp } = runtime.props(c.node, c.scope);
         const label = text(vp.label) ?? `Option ${k + 1}`;
         k++;
-        walk(c.children, at, { group: label, ...(bind && runtime.hasState(bind) ? { choice: { bind, value: vp.value ?? label, label } } : {}) });
+        walk(c.node.children, c.scope, { group: label, ...(bind && runtime.hasState(bind) ? { choice: { bind, value: vp.value ?? label, label } } : {}) });
       }
       return;
     }
