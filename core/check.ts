@@ -12,6 +12,7 @@ import { CardRuntime, DECLARATION_TAGS, type LoadResult, type Program, type Runt
 import { didYouMean, collapse } from "./text";
 import { CONTENT_CHECKS, isNotice } from "./content-checks";
 import { childItems } from "./children";
+import { BUILT_WEB_URL, builtWebSources } from "./literals";
 import { arrangement, normalizeKanban } from "./kanban";
 import { looksSecret } from "./envcheck";
 import { answerFor, readCurves } from "./motion";
@@ -274,6 +275,8 @@ function walk(nodes: Node[], rt: CardRuntime, scope: Scope, depth: number, out: 
     const spec = findComponent(n.name);
     const { props, errors } = rt.props(n, scope);
     for (const [k, e] of errors) fail(spec?.name === "EnvCheck" ? envError(e, k) : e);
+    // EnvCheck loads nothing from the web, and nothing it was given is repeated.
+    if (spec?.name !== "EnvCheck") for (const url of builtWebSources(props, rt.program.source)) fail(new IrisError(`<${n.name}> can't load ${url}: ${BUILT_WEB_URL}`, n.start, n.end));
     if (n.name === "") {
       walk(n.children, rt, scope, depth, out, fail, hint, light);
       continue;

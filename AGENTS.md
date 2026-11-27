@@ -32,3 +32,4 @@ A change to what the plugin ships is done only when it has been released in full
 | Rule | Enforced by |
 | --- | --- |
 | A container that switches between item children (Tabs, Variants) collects them with `childItems()` from `core/children.ts`, so items made by `{list.map(...)}` show up | The spec's `items` field; `tests/child-items.test.ts` fails on any view that filters `node.children` by tag, and `check()` fails a container with no items |
+| A web URL a card loads (any `src`) is written out in the block, never built from data | `core/literals.ts` `builtWebUrl()` is the one rule: the views refuse such a URL and `check()` fails it; `tests/built-web-url.test.ts` |
