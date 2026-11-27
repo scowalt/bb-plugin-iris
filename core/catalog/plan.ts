@@ -295,6 +295,7 @@ export const PICKERS = [
     props: { bind: p.bind("Optional state holding the shown variant's value", { required: false }), label: p.str("Question above the switcher") },
     children: "nodes",
     childrenDoc: "<Variant label=\"...\"> elements, each holding its preview",
+    items: "Variant",
     example: `<state pick="ember" note="" />
 <Variants bind="pick" label="Which palette?">
   <Variant value="obsidian" label="Obsidian" colors={["#0B0B0D", "#E8E8EA", "#F5A524"]} detail="Near-black with one amber accent">

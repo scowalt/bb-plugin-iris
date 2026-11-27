@@ -37,6 +37,8 @@ export interface ComponentSpec {
   props: Record<string, PropSpec>;
   children: ChildrenKind;
   childrenDoc?: string;
+  /** The child tag this container switches between (Tab for Tabs); collected with childItems(). */
+  items?: string;
   /** A short working example; the gallery renders it and tests compile it. */
   example: string;
   /** Other names agents reach for; they resolve to this component. */
