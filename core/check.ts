@@ -11,6 +11,7 @@ import { FORMAT_NAMES } from "./format";
 import { CardRuntime, DECLARATION_TAGS, type LoadResult, type Program, type RuntimeOptions, asIrisError, compile, position } from "./program";
 import { didYouMean, collapse } from "./text";
 import { CONTENT_CHECKS, isNotice } from "./content-checks";
+import { childItems } from "./children";
 import { arrangement, normalizeKanban } from "./kanban";
 import { readabilityHint, shapeHint } from "./shape-hints";
 
@@ -286,6 +287,7 @@ function walk(nodes: Node[], rt: CardRuntime, scope: Scope, depth: number, out: 
       if (isNotice(problem)) hint?.(`<${spec.name}> ${problem}`, n.start);
       else fail(new IrisError(`<${spec.name}> ${problem}`, n.start, n.end));
     }
+    if (spec.items && n.closed && !childItems(n.children, scope, rt, spec.items).length) fail(new IrisError(`<${spec.name}> has no <${spec.items}> children, so it draws nothing`, n.start, n.end));
     for (const [k, v] of Object.entries(props)) {
       if (isElementValue(v)) renderValue(v, rt, depth + 1, out, fail, hint);
       const sample = spec.calls?.[k];

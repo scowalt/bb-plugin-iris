@@ -1,6 +1,5 @@
 import { Children, createContext, isValidElement, useContext, useState, type ReactNode } from "react";
-import type { ElementNode } from "../../core/ast";
-import { findComponent } from "../../core/catalog/runtime";
+import { childItems } from "../../core/children";
 import { useEnv } from "../env";
 import type { ViewProps } from "../render";
 import { renderElementValue, renderNodes } from "../render";
@@ -126,10 +125,10 @@ export function GridView({ props, children }: ViewProps) {
 
 export function TabsView({ props, node, scope }: ViewProps) {
   const env = useEnv();
-  const tabs = node.children.filter((c): c is ElementNode => c.kind === "element" && findComponent(c.name)?.name === "Tab");
+  const tabs = childItems(node.children, scope, env.runtime, "Tab");
   const bind = str(props.bind);
   const labels = tabs.map((t, k) => {
-    const { props: tp } = env.runtime.props(t, scope);
+    const { props: tp } = env.runtime.props(t.node, t.scope);
     return { label: str(tp.label) ?? `Tab ${k + 1}`, icon: tp.icon, badge: tp.badge };
   });
   const [local, setLocal] = useState(0);
@@ -170,7 +169,7 @@ export function TabsView({ props, node, scope }: ViewProps) {
         ))}
       </div>
       <div role="tabpanel" id={panelId} aria-labelledby={tabId(active)} className="flex min-w-0 flex-col gap-3">
-        {renderNodes(tabs[active].children, scope)}
+        {renderNodes(tabs[active].node.children, tabs[active].scope)}
       </div>
     </div>
   );

@@ -27,3 +27,8 @@ A change to what the plugin ships is done only when it has been released in full
 - Verify: `npm run release:check`; phone-width and desktop screenshots of changed components from the site or a dev bb
 - Release: the "Every change ships" list above
 - Review bots: none
+
+## Rules and what enforces them
+| Rule | Enforced by |
+| --- | --- |
+| A container that switches between item children (Tabs, Variants) collects them with `childItems()` from `core/children.ts`, so items made by `{list.map(...)}` show up | The spec's `items` field; `tests/child-items.test.ts` fails on any view that filters `node.children` by tag, and `check()` fails a container with no items |
