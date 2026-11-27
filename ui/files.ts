@@ -5,6 +5,9 @@ import type { RpcContract } from "../shared/rpc";
 import { DEMO_THREAD } from "./demo";
 import { useEnv } from "./env";
 import { LruMap } from "../core/lru";
+import { BUILT_WEB_URL, builtWebUrl } from "../core/literals";
+
+export { literalStrings, stringLiterals } from "../core/literals";
 
 /** final: reading the file again can't help (not an image type, over the size limit). */
 export type ImageState = { status: "loading" } | { status: "ok"; url: string } | { status: "error"; error: string; final?: boolean };
@@ -18,82 +21,13 @@ export const IMAGE_CACHE_ENTRIES = 48;
 export const IMAGE_CACHE_BYTES = 48 * 1024 * 1024;
 const imageCache = new LruMap<string, Promise<ImageState>>(IMAGE_CACHE_ENTRIES, IMAGE_CACHE_BYTES);
 
-/** Every complete string literal in a block ("...", '...', `...` without ${}), and quoted attribute values. */
-const literalCache = new Map<string, Set<string>>();
-export function literalStrings(source: string): Set<string> {
-  let set = literalCache.get(source);
-  if (!set) {
-    set = new Set<string>();
-    for (const body of stringLiterals(source)) {
-      set.add(body);
-      // The same literal with its escapes read (\u0041, \/), as the interpreter would.
-      try {
-        set.add(JSON.parse(`"${body.replace(/\\'/g, "'").replace(/"/g, '\\"')}"`));
-      } catch {
-        // Not a JSON-compatible escape: the literal as written is enough.
-      }
-    }
-    if (literalCache.size > 200) literalCache.clear();
-    literalCache.set(source, set);
-  }
-  return set;
-}
-
-const LINE_END = /[\n\r\u2028\u2029]/;
-
-/**
- * The bodies of every complete "...", '...' and `...` literal (a template without $), in order.
- * One pass with no backtracking: a regular expression over a long run of escaped quotes took
- * seconds. Same answers as /"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\$]|\\.)*)`/g:
- * a literal that never closes on its line (or, for a template, before a $ or the end) is skipped,
- * and so is every later opening of that quote inside it, since each would stop at the same place.
- */
-export function stringLiterals(source: string): string[] {
-  const out: string[] = [];
-  const failedUntil: Record<string, number> = { '"': -1, "'": -1, "`": -1 };
-  const n = source.length;
-  let i = 0;
-  while (i < n) {
-    const q = source[i];
-    if ((q !== '"' && q !== "'" && q !== "`") || i < failedUntil[q]) {
-      i++;
-      continue;
-    }
-    let j = i + 1;
-    let closed = false;
-    while (j < n) {
-      const c = source[j];
-      if (c === q) {
-        closed = true;
-        break;
-      }
-      if (c === "\\") {
-        // An escape takes the next character, except a line end (a regex dot doesn't match one).
-        if (j + 1 >= n || LINE_END.test(source[j + 1])) break;
-        j += 2;
-        continue;
-      }
-      if (q === "`" ? c === "$" : c === "\n") break;
-      j++;
-    }
-    if (closed) {
-      out.push(source.slice(i + 1, j));
-      i = j + 1;
-    } else {
-      failedUntil[q] = j;
-      i++;
-    }
-  }
-  return out;
-}
-
 const direct = (src: string) => /^https:\/\//.test(src) || src.startsWith("data:image/");
 
 /** What an image source resolves to: at once for URLs, later for files the server reads. */
 export function resolveImage(src: string, threadId: string | null, rpc: Pick<ReturnType<typeof useRpc<RpcContract>>, "call">, source: string): ImageState | Promise<ImageState> {
   // A remote image must be written out in the block: a URL built from data (a file, a plugin's
   // feed) would send that data to another server just by rendering.
-  if (/^https:\/\//.test(src) && !literalStrings(source).has(src)) return { status: "error", error: "a web image must be written out in full in the block, not built from data" };
+  if (builtWebUrl(src, source)) return { status: "error", error: BUILT_WEB_URL };
   if (direct(src)) return { status: "ok", url: src };
   if (/^http:\/\//.test(src)) return { status: "error", error: "only https images load" };
   if (!threadId && DEMO_THREAD) threadId = DEMO_THREAD;

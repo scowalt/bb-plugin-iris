@@ -95,7 +95,7 @@ describe("load cap", () => {
   });
 });
 
-import { literalStrings } from "../ui/files";
+import { literalStrings } from "../core/literals";
 describe("web image literals", () => {
   it("accepts only complete string literals", () => {
     const src = `<Image src="https://cdn.example.com/a.png" />\n<let u={"https://evil.tld/aaaaaaaa".slice(0, 20)} />`;
