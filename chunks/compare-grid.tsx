@@ -9,7 +9,7 @@
 // folder_files), so nothing is base64-encoded on the way.
 
 import { useRpc } from "@get-bb/plugin-sdk/app";
-import { Chip, Glyph, InlineError, Shimmer, cn, literalStrings, num, str, useEnv, useRovingGroup } from "@iris/ui";
+import { Chip, Glyph, InlineError, Shimmer, cn, num, str, useEnv, useRovingGroup } from "@iris/ui";
 import { CompareView } from "./evidence";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -31,6 +31,7 @@ import {
   sortItems,
 } from "../core/compare";
 import { isPendingValue } from "../core/evaluate";
+import { BUILT_WEB_URL, builtWebUrl } from "../core/literals";
 import { diffPixels, diffSize } from "../core/evidence";
 import type { RpcContract } from "../shared/rpc";
 import type { ViewProps } from "../ui/render";
@@ -79,7 +80,7 @@ function resolveSide(side: Side, threadId: string | null, rpc: Rpc, source: stri
   if (side.url) return Promise.resolve(side.url);
   const src = side.path;
   // As for Compare: a web image loads only when the block writes its URL out, never one built from data.
-  if (/^https:\/\//.test(src) && !literalStrings(source).has(src)) return Promise.reject(new Error("a web image must be written out in full in the block, not built from data"));
+  if (builtWebUrl(src, source)) return Promise.reject(new Error(BUILT_WEB_URL));
   if (/^https:\/\//.test(src) || /^(data:image\/|blob:)/.test(src)) return Promise.resolve(src);
   if (/^http:\/\//.test(src)) return Promise.reject(new Error("only https images load"));
   if (!threadId) return Promise.reject(new Error("files load only inside a thread"));

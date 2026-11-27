@@ -5,8 +5,9 @@
 // bundled samples (sampleUrl).
 
 import { useRpc } from "@get-bb/plugin-sdk/app";
-import { literalStrings, sampleUrl, useEnv } from "@iris/ui";
+import { sampleUrl, useEnv } from "@iris/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BUILT_WEB_URL, builtWebUrl } from "../core/literals";
 import type { FolderFilesResult, RpcContract } from "../shared/rpc";
 
 export type FileUrlState =
@@ -43,7 +44,7 @@ export function useFileUrl(src: string | undefined): [FileUrlState, () => void] 
     // Like web images: a media URL must be written out in the block, so data a card read
     // (a file, a plugin feed) can't be sent to another server by building a URL from it.
     if (/^https:\/\//.test(src)) {
-      if (!literalStrings(env.source ?? "").has(src)) return setState({ status: "error", error: "a web URL must be written out in full in the block, not built from data" });
+      if (builtWebUrl(src, env.source ?? "")) return setState({ status: "error", error: BUILT_WEB_URL });
       return setState({ status: "ok", url: src, via: "direct", expiresAtMs: null });
     }
     if (/^http:\/\//.test(src)) return setState({ status: "error", error: "only https URLs load" });
