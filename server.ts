@@ -16,7 +16,7 @@ import { CATALOG } from "./core/catalog";
 import { rpcContract, type FileUrlResult, type FolderFilesResult } from "./shared/rpc";
 import { cardsContract, pinsContract } from "./shared/pins-rpc";
 import { alertSyntaxError, checkAlert } from "./core/pin-alerts";
-import { askLabels } from "./core/ask";
+import { ASK_DESCRIPTION, ASK_PARAMETERS, askLabels } from "./core/ask";
 import { cardsInMessage, isCardKey, pendingKey, pendingKeyFor, personInputs, planInputs, type CardRef } from "./core/cards";
 import { MAX_ALERT_WHEN, MAX_PINS, MAX_PIN_SOURCE, type Pin, type PinBy, type PinnedThread, alertText, cardFromFile, needsAttention, newestPinnedFirst, stepAlert, cardTitle, normalizePins, pinId, removePin, upsertPin, validPinId } from "./core/pins";
 import { failure, parseChangesTarget, parsePathFilter, parseThreadIds } from "./core/project";
@@ -887,21 +887,9 @@ export default async function plugin(bb: BbPluginApi) {
 
   bb.agents.registerTool({
     name: "iris_ask",
-    description:
-      "Asks the person a rich question and waits for the answer: the picker replaces the composer and the thread shows it is waiting on them. Write the picker in Iris markup with <state> for each answer and a <Submit /> button; the answer comes back as JSON of the state values. Use it for picks that need more than a few options: compare designs, tune weights, edit a table, approve a plan. Plain questions go through the host's own ask mode.",
+    description: ASK_DESCRIPTION,
     instructions: ASK_INSTRUCTIONS,
-    parameters: {
-      type: "object",
-      properties: {
-        title: { type: "string", minLength: 1, maxLength: 120, description: "The question, shown above the picker" },
-        source: { type: "string", maxLength: 100_000, description: "Iris markup for the picker" },
-        html: { type: "string", maxLength: 400_000, description: "A full HTML page instead of markup; it answers with window.iris.submit(value)" },
-        react: { type: "string", maxLength: 200_000, description: 'An iris-react module instead of markup; it answers with iris.submit(value) from "iris"' },
-        timeoutMinutes: { type: "integer", minimum: 1, maximum: 10_080, description: "How long to wait; default 60" },
-      },
-      required: ["title"],
-      additionalProperties: false,
-    },
+    parameters: ASK_PARAMETERS,
     presentation: { label: { pending: "Waiting for your answer", completed: "Answered" } },
     execute: validated(ASK_PARAMS, async ({ title, source, html, react, timeoutMinutes }, ctx) => {
       if (source) {

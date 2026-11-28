@@ -7,6 +7,7 @@
 //   npx tsx evals/mcp-server.ts
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { ASK_DESCRIPTION, ASK_PARAMETERS } from "../core/ask";
 import { check, formatReport } from "../core/check";
 import { CardRuntime, compile, type LoadResult } from "../core/program";
 import { docsFor, exampleFamilies, examplesForGroups } from "../core/prompt";
@@ -31,9 +32,8 @@ const TOOLS = [
   },
   {
     name: "iris_ask",
-    description:
-      "Asks the person a rich question and waits for the answer: the picker replaces the composer and the thread shows it is waiting on them. Write the picker in Iris markup with <state> for each answer and a <Submit /> button; the answer comes back as JSON of the state values. Use it for picks that need more than a few options: compare designs, tune weights, edit a table, approve a plan. Plain questions go through the host's own ask mode.",
-    inputSchema: { type: "object", properties: { title: { type: "string" }, source: { type: "string" }, html: { type: "string" }, react: { type: "string" }, timeoutMinutes: { type: "integer" } }, required: ["title"] },
+    description: ASK_DESCRIPTION,
+    inputSchema: ASK_PARAMETERS,
   },
   {
     name: "iris_pin",
