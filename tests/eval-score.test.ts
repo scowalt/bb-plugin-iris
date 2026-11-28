@@ -109,6 +109,10 @@ describe("judge verdicts", () => {
     expect(parseVerdict("I'd say a four.")).toBeNull();
     expect(parseVerdict('{"score": 4, "why": "cut off')).toBeNull();
     expect(parseVerdict('{"score": 9, "why": "x"}')).toBeNull();
+    // A reply that starts with { or } and never parses must end, not spin at index 0.
+    expect(parseVerdict('{"score": 4, "why": "the "card" fits"}')).toBeNull();
+    expect(parseVerdict("{score: 4}")).toBeNull();
+    expect(parseVerdict("} {")).toBeNull();
   });
 });
 
@@ -169,9 +173,17 @@ describe("eval tools", () => {
     const call = createTools(resolveFixtures({ messages: [{ id: "m1", text: '```iris\n<Card title="Seats">\n<state seats={10} />\n<Slider bind="seats" min={1} max={50} />\n</Card>\n```', inputs: { "0": { seats: 12 } } }] }));
     expect((await call("iris_cards", {})).text).toBe('#1 (id m1#0) "Seats" (iris): {"seats":12}');
     expect((await call("iris_card_set", { card: "m1#0", values: { seats: "many" } })).isError).toBe(true);
+    // As in bb, a string names the card's stable id, never its number.
+    expect((await call("iris_card_set", { card: "#1", values: { seats: 20 } })).isError).toBe(true);
     const set = await call("iris_card_set", { card: 1, values: { seats: 25 } });
     expect(set.text).toContain('Set seats = 25 in card #1 "Seats"');
     expect((await call("iris_cards", {})).text).toContain('{"seats":25}');
+  });
+  it("refuses arguments that break the tool's schema, as bb does", async () => {
+    const call = createTools(resolveFixtures({}));
+    expect(await call("iris_pin", { source: '<Card title="x" />', colour: "red" })).toEqual({ text: "Invalid arguments: input has no parameter colour", isError: true });
+    expect((await call("iris_pin", { source: "x".repeat(100_001) })).text).toContain("longer than 100000 characters");
+    expect((await call("iris_docs", { components: [] })).text).toContain("at least 1 items");
   });
   it("checks iris-react modules in iris_check", async () => {
     const call = createTools(resolveFixtures({}));

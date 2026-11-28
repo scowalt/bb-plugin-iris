@@ -242,6 +242,9 @@ export function loadCases(file = path.join(here, "cases.json")): { cases: { c: C
 }
 
 async function main() {
+  // A baseline from part of the suite would stop gating the rest, and one saved before the gate reads it would gate the run against itself.
+  if (saveBaseline && only) throw new Error("--save-baseline runs the whole suite; drop --only");
+  if (saveBaseline && gate) throw new Error("--save-baseline and --gate can't run together: gate first, then save");
   const loaded = loadCases();
   if (loaded.problems.length) throw new Error(`cases.json has problems:\n${loaded.problems.join("\n")}`);
   const cases = loaded.cases.filter(({ c }) => !only || c.category === only || c.id === only);

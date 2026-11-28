@@ -94,7 +94,7 @@ if (args.has("--check-chunks")) {
 {
   const pkg = JSON.parse(read("package.json"));
   const declared = { ...pkg.dependencies, ...pkg.devDependencies };
-  const tracked = git("ls-files").split("\n").filter((f) => f && !/^(dist|site-dist|node_modules)\//.test(f) && !/(^|\/)package(-lock)?\.json$/.test(f) && /\.(m?[jt]sx?|css|html|sh|ya?ml|md)$/.test(f));
+  const tracked = git("ls-files").split("\n").filter((f) => f && !/^(dist|site-dist|node_modules)\//.test(f) && !/(^|\/)package(-lock)?\.json$/.test(f) && /\.(m?[jt]sx?|css|html|sh|ya?ml)$/.test(f) && existsSync(path.join(root, f)));
   const texts = new Map(tracked.map((f) => [f, readFileSync(path.join(root, f), "utf8")]));
   const scripts = Object.values(pkg.scripts ?? {}).join("\n");
   const pkgName = (spec) => (spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0]);

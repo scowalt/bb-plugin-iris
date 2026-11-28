@@ -31,6 +31,8 @@ function files(dir, prefix = "") {
   return readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name);
     const rel = prefix ? `${prefix}/${name}` : name;
+    // Finder and editor litter never ships (this plumbing doesn't read .gitignore).
+    if (name === ".DS_Store" || name === "Thumbs.db") return [];
     return statSync(full).isDirectory() ? files(full, rel) : [rel];
   });
 }
@@ -57,8 +59,9 @@ try {
   } else {
     let seen = "";
     try {
-      git(["fetch", "origin", BRANCH]);
-      seen = git(["rev-parse", `origin/${BRANCH}`]);
+      // FETCH_HEAD is what origin has now, whatever this clone's fetch refspec tracks.
+      git(["fetch", "origin", `refs/heads/${BRANCH}`]);
+      seen = git(["rev-parse", "FETCH_HEAD"]);
     } catch {
       seen = "";
     }

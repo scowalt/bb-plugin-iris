@@ -1,5 +1,6 @@
 // The tools an agent has in bb, as the eval agent gets them: the same names, descriptions and
-// parameters server.ts registers (tests/eval-score.test.ts keeps them in step), answered from the
+// parameters server.ts registers (tests/eval-score.test.ts keeps names and descriptions in step;
+// arguments are checked against these schemas, as bb refuses a call that breaks them), answered from the
 // case's fixtures instead of bb. iris_ask is answered with the picker's own starting values, pins
 // and card inputs live in memory for one run, and load() reads the case's files.
 import { ASK_DESCRIPTION, ASK_PARAMETERS } from "../core/ask";
@@ -87,6 +88,49 @@ export interface ToolResult {
 }
 
 const pending = { load: () => new Promise<LoadResult>(() => undefined) };
+
+type Schema = { type?: string | string[]; properties?: Record<string, Schema>; required?: readonly string[]; additionalProperties?: boolean; minLength?: number; maxLength?: number; minItems?: number; maxItems?: number; minimum?: number; maximum?: number; items?: Schema; enum?: readonly unknown[] };
+const kindOf = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v);
+
+/** Why the value breaks the tool's JSON Schema, as bb refuses such a call before the tool runs; null when it fits. */
+export function schemaError(schema: Schema, value: unknown, at = "input"): string | null {
+  if (schema.type) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    const k = kindOf(value);
+    if (!types.some((t) => t === k || (t === "number" && k === "integer"))) return `${at} must be ${types.join(" or ")}`;
+  }
+  if (schema.enum && !schema.enum.includes(value)) return `${at} must be one of ${schema.enum.join(", ")}`;
+  if (typeof value === "string") {
+    if (schema.minLength !== undefined && value.length < schema.minLength) return `${at} is shorter than ${schema.minLength} characters`;
+    if (schema.maxLength !== undefined && value.length > schema.maxLength) return `${at} is longer than ${schema.maxLength} characters`;
+  }
+  if (typeof value === "number") {
+    if (schema.minimum !== undefined && value < schema.minimum) return `${at} is below ${schema.minimum}`;
+    if (schema.maximum !== undefined && value > schema.maximum) return `${at} is above ${schema.maximum}`;
+  }
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) return `${at} needs at least ${schema.minItems} items`;
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) return `${at} takes at most ${schema.maxItems} items`;
+    if (schema.items) for (const [i, v] of value.entries()) {
+      const e = schemaError(schema.items, v, `${at}[${i}]`);
+      if (e) return e;
+    }
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const o = value as Record<string, unknown>;
+    for (const k of schema.required ?? []) if (o[k] === undefined) return `${at}.${k} is required`;
+    for (const [k, v] of Object.entries(o)) {
+      const sub = schema.properties?.[k];
+      if (!sub) {
+        if (schema.additionalProperties === false) return `${at} has no parameter ${k}`;
+        continue;
+      }
+      const e = schemaError(sub, v, `${at}.${k}`);
+      if (e) return e;
+    }
+  }
+  return null;
+}
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 /** One run's tools over one thread: pins and card inputs change as the agent calls them. */
@@ -153,7 +197,8 @@ export function createTools(thread: ThreadFixtures) {
     const which = args.card;
     const values = args.values && typeof args.values === "object" && !Array.isArray(args.values) ? (args.values as Record<string, unknown>) : null;
     if ((typeof which !== "number" && typeof which !== "string") || !values) return { text: "give card (its id or #) and values (an object of input names and values)", isError: true };
-    const c = cards.find((x) => (typeof which === "number" ? x.n === which : `${x.card.message}#${x.card.index}` === which.replace(/^#/, "") || `#${x.n}` === which || String(x.n) === which));
+    // As bb does: a number is the card's #, a string its stable id "<message>#<index>".
+    const c = cards.find((x) => (typeof which === "number" ? x.n === which : `${x.card.message}#${x.card.index}` === which.replace(/^#/, "")));
     if (!c) return { text: cards.length ? `No card ${typeof which === "number" ? `#${which}` : which} here.\n${cardList()}` : "No Iris cards in this thread yet.", isError: true };
     const plan = planInputs(c.card, c.inputs, values);
     if (!plan.ok) return { text: plan.error, isError: true };
@@ -165,6 +210,9 @@ export function createTools(thread: ThreadFixtures) {
   }
 
   return async function call(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const tool = TOOLS.find((t) => t.name === name);
+    const invalid = tool ? schemaError(tool.inputSchema as Schema, args) : null;
+    if (invalid) return { text: `Invalid arguments: ${invalid}`, isError: true };
     if (name === "iris_docs") return { text: docsFor((Array.isArray(args.components) ? args.components : []).map(String)) };
     if (name === "iris_examples") {
       const known = (Array.isArray(args.families) ? args.families : []).map(String).filter((f) => (families as string[]).includes(f));

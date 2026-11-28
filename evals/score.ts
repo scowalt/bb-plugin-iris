@@ -133,8 +133,9 @@ export function callsForJudge(calls: Call[]): string {
  * to 5, or null when there is none (prose around it, a code fence, or a broken object are fine).
  */
 export function parseVerdict(text: string): { score: number; why: string } | null {
-  for (let end = text.lastIndexOf("}"); end >= 0; end = text.lastIndexOf("}", end - 1)) {
-    for (let start = text.lastIndexOf("{", end); start >= 0; start = text.lastIndexOf("{", start - 1)) {
+  // lastIndexOf clamps a negative start to 0, so each loop stops itself at index 0.
+  for (let end = text.lastIndexOf("}"); end >= 0; end = end > 0 ? text.lastIndexOf("}", end - 1) : -1) {
+    for (let start = text.lastIndexOf("{", end); start >= 0; start = start > 0 ? text.lastIndexOf("{", start - 1) : -1) {
       let j: unknown;
       try {
         j = JSON.parse(text.slice(start, end + 1));
