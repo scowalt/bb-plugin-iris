@@ -7,3 +7,6 @@ node_modules/
 evals/results/
 site-dist/
 readme-preview.html
+
+# Local security scan reports
+CLAUDE-SECURITY-*/

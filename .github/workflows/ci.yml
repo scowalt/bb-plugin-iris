@@ -1,0 +1,38 @@
+# Checks every push and pull request to main: tests, types, the site build, release drift and lint.
+# No secrets and no evals (those need a Claude login; the release check runs them).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Types
+        run: npm run typecheck
+      - name: Site build
+        run: node scripts/build-site.mjs
+      - name: Release drift (counts, atlas, chunks, dependencies)
+        run: npm run check:drift -- --check-chunks
+      - name: Lint (warnings are reported, not failed)
+        run: npm run lint
