@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFiles, inside, real, underRoot } from "../server/files";
-import { fakeBb } from "./server-fake";
+import { fakeBb, type FakeThread } from "./server-fake";
 
 // A workspace, bb's thread-storage folder with three threads, and a secret folder outside all of them.
 let tmp: string;
@@ -97,7 +97,7 @@ describe("load() reads", () => {
   });
   it("refuses a deleted thread's storage", async () => {
     const { fake, files } = setup();
-    fake.threads.set("thr_b", { ...(fake.threads.get("thr_b") as never), deletedAt: 1 });
+    fake.threads.set("thr_b", { ...(fake.threads.get("thr_b") as FakeThread), deletedAt: 1 });
     expect(await files.loadFile("thr_a", path.join(storageDir, "thr_b", "shot.json"), false)).toMatchObject({ ok: false });
   });
 });

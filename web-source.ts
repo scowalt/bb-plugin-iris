@@ -96,8 +96,9 @@ export class Gate {
     if (this.window.length >= this.rule.perHour) throw new WebError("Iris has made its hourly share of requests to this service; try again later", "busy");
     if (this.running >= this.rule.concurrent && this.queue.length >= MAX_QUEUED) throw new WebError("Iris has too many requests waiting for this service; try again in a moment", "busy");
     this.window.push(t);
-    // A woken waiter checks again: another caller may have taken the free slot first.
-    while (this.running >= this.rule.concurrent) await new Promise<void>((resolve) => this.queue.push(resolve));
+    // A woken waiter checks again: another caller may have taken the free slot first. It then waits
+    // at the front, so an old request never starves behind newer ones.
+    for (let woken = false; this.running >= this.rule.concurrent; woken = true) await new Promise<void>((resolve) => (woken ? this.queue.unshift(resolve) : this.queue.push(resolve)));
     this.running++;
     try {
       const wait = this.last + this.rule.gapMs - this.now();

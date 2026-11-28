@@ -148,7 +148,10 @@ export function createFiles(bb: BbPluginApi) {
         if (inside(all, t) && THREAD_ID.test(other) && other !== threadId) {
           const project = await projectOf(other);
           if (!project || !r.projectId || project !== r.projectId) return { ok: false, error: `${path.basename(requested)} is in another project's thread storage` };
-          root = { path: path.join(all, other), hostId: r.storage.hostId };
+          const peer = path.join(all, other);
+          // The folder itself must not be a link out of bb's storage folder.
+          if (existsSync(peer) && !inside(real(all), real(peer))) return outside;
+          root = { path: peer, hostId: r.storage.hostId };
         }
       }
       target = root ? t : null;

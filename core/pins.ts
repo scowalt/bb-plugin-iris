@@ -46,7 +46,6 @@ export function cardTitle(source: string, fallback = "Iris card"): string {
   return firstCardTitle(source) ?? fallback;
 }
 
-const TITLE_ATTR = /\btitle="/g;
 
 /**
  * The title="..." of the first <Card> tag that has one (up to 120 characters, which may include a
@@ -65,9 +64,10 @@ export function firstCardTitle(source: string): string | null {
     }
     const close = source.indexOf(">", next);
     const end = close < 0 ? source.length : close;
-    TITLE_ATTR.lastIndex = next;
-    for (let m = TITLE_ATTR.exec(source); m && m.index < end; m = TITLE_ATTR.exec(source)) {
-      const from = m.index + 7;
+    // Only this tag is searched: tags never overlap, so the whole scan stays linear. A title's
+    // value may run past the ">" (title="a > b"), so it is read from the full source.
+    for (const m of source.slice(next, end).matchAll(/\btitle="/g)) {
+      const from = next + m.index + 7;
       const quote = source.indexOf('"', from);
       if (quote > from && quote - from <= 120) return source.slice(from, quote);
     }

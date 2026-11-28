@@ -46,7 +46,7 @@ export class Lru<K, V> {
  * `keep` refuses (an error result) is never served again.
  */
 export class TtlCache<V> {
-  private lru: Lru<string, { at: number; value: Promise<V> }>;
+  private lru: Lru<string, { at: number; settled: boolean; value: Promise<V> }>;
   constructor(
     max: number,
     private now: () => number = Date.now,
@@ -58,18 +58,20 @@ export class TtlCache<V> {
   }
   get(key: string, ttlMs: number, run: () => Promise<V>, keep: (value: V) => boolean = () => true): Promise<V> {
     const hit = this.lru.get(key);
-    if (hit && this.now() - hit.at < ttlMs) return hit.value;
+    // Shared while in flight however long it takes; fresh for ttlMs once it answers.
+    if (hit && (!hit.settled || this.now() - hit.at < ttlMs)) return hit.value;
     const value = run();
     if (ttlMs <= 0) return value;
-    const entry = { at: this.now(), value };
+    const entry = { at: this.now(), settled: false, value };
     this.lru.set(key, entry);
     const drop = () => {
       if (this.lru.peek(key) === entry) this.lru.delete(key);
     };
     value.then((v) => {
+      entry.settled = true;
       if (!keep(v)) drop();
       // Fresh from now: a slow answer still gets its whole time to live.
-      else if (this.lru.peek(key) === entry) entry.at = this.now();
+      else entry.at = this.now();
     }, drop);
     return value;
   }

@@ -91,6 +91,26 @@ describe("server caches", () => {
     expect(cache.size).toBe(1);
   });
 
+  it("keeps sharing an answer that takes longer than its time to live", async () => {
+    let t = 0;
+    const cache = new TtlCache<number>(10, () => t);
+    const slow = deferred<number>();
+    let runs = 0;
+    const run = () => (runs++, slow.promise);
+    const first = cache.get("k", 2000, run);
+    t = 10_000;
+    const second = cache.get("k", 2000, run);
+    expect(second).toBe(first);
+    slow.resolve(1);
+    await first;
+    t = 11_000;
+    await cache.get("k", 2000, run);
+    expect(runs).toBe(1);
+    t = 13_001;
+    await cache.get("k", 2000, async () => (runs++, 2));
+    expect(runs).toBe(2);
+  });
+
   it("runs one job per key at a time and forgets idle keys", async () => {
     const q = new KeyedQueue();
     const order: string[] = [];

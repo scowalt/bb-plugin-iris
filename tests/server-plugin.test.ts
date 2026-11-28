@@ -99,7 +99,7 @@ describe("which threads learn Iris", () => {
 
 describe("internal RPCs", () => {
   it("answer clients and Iris itself, and refuse other plugins", async () => {
-    const guarded = ownCallersOnly("iris", { ping: () => "pong" });
+    const guarded = ownCallersOnly("iris", { ping: (_input: never, _ctx: never) => "pong" });
     expect(guarded.ping(undefined as never, { experimental_caller: { kind: "client" } } as never)).toBe("pong");
     expect(guarded.ping(undefined as never, { experimental_caller: { kind: "plugin", pluginId: "iris" } } as never)).toBe("pong");
     expect(() => guarded.ping(undefined as never, { experimental_caller: { kind: "plugin", pluginId: "elsewhere" } } as never)).toThrow(/pins\.\*/);
