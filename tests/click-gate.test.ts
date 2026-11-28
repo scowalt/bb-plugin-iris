@@ -3,66 +3,95 @@ import { ClickGate, HOST_GESTURE_MS } from "../ui/click-gate";
 
 function gate(start = 100_000) {
   let t = start;
-  const g = new ClickGate(() => t);
-  return { g, at: (ms: number) => (t = start + ms), wait: (ms: number) => (t += ms) };
+  const g = new ClickGate<object>(() => t);
+  return { g, wait: (ms: number) => (t += ms) };
 }
-const live = { active: true, focused: true };
+const live = (frame: object) => ({ active: true, focused: true, frame });
 
-describe("frame click gate", () => {
-  it("lets a click inside the frame through when bb saw no input for an activation's lifetime", () => {
-    const { g } = gate();
-    expect(g.check(live)).toBe("ok");
-  });
-
-  it("refuses without focus, without an activation, or without the API", () => {
-    const { g } = gate();
-    expect(g.check({ active: true, focused: false })).toBe("no-click");
-    expect(g.check({ active: false, focused: true })).toBe("no-click");
-    expect(g.check({ active: null, focused: true })).toBe("unsupported");
-  });
-
-  it("refuses an activation that input in bb could have given", () => {
+describe("frame click gate, with the bridge's click reports", () => {
+  it("lets one request through per trusted click inside the frame", () => {
     const { g, wait } = gate();
-    g.hostGesture();
-    wait(1000);
-    expect(g.check(live)).toBe("no-click");
-    wait(HOST_GESTURE_MS);
-    expect(g.check(live)).toBe("ok");
-  });
-
-  it("accepts a click into the frame right after input in bb (no 5.5 s wait)", () => {
-    const { g, wait } = gate();
-    g.hostGesture();
-    wait(800);
-    g.frameEntered(true);
-    wait(50);
-    expect(g.check(live)).toBe("ok");
-  });
-
-  it("ignores focus entering the frame without the pointer on it, or by Tab", () => {
-    const { g, wait } = gate();
-    g.hostGesture();
-    wait(500);
-    g.frameEntered(false);
-    expect(g.check(live)).toBe("no-click");
-    g.tab();
-    wait(100);
-    g.frameEntered(true);
-    expect(g.check(live)).toBe("no-click");
-  });
-
-  it("spends one activation on one request", () => {
-    const { g, wait } = gate();
-    expect(g.check(live)).toBe("ok");
+    const f = {};
+    g.reporting(f);
+    expect(g.check(live(f))).toBe("no-click");
+    g.frameInput(f);
+    expect(g.check(live(f))).toBe("ok");
     // A page firing a dozen requests off one click gets one.
     for (let k = 0; k < 12; k++) {
       wait(400);
-      expect(g.check(live)).toBe("spent");
+      expect(g.check(live(f))).toBe("spent");
     }
-    g.lapsed();
-    expect(g.check(live)).toBe("ok");
-    expect(g.check(live)).toBe("spent");
-    g.frameEntered(true);
-    expect(g.check(live)).toBe("ok");
+    // The person clicks again: one more.
+    g.frameInput(f);
+    expect(g.check(live(f))).toBe("ok");
+  });
+
+  it("works right after input in bb, since the click report proves the click", () => {
+    const { g, wait } = gate();
+    const f = {};
+    g.reporting(f);
+    g.hostGesture();
+    wait(300);
+    g.frameInput(f);
+    expect(g.check(live(f))).toBe("ok");
+  });
+
+  it("refuses without a report: input in bb, a page focusing itself, another frame's click", () => {
+    const { g, wait } = gate();
+    const hostile = {};
+    const other = {};
+    g.reporting(hostile);
+    g.reporting(other);
+    // No input in bb for a long while, no click in the frame: still no.
+    wait(60_000);
+    expect(g.check(live(hostile))).not.toBe("ok");
+    g.frameInput(other);
+    expect(g.check(live(hostile))).not.toBe("ok");
+    expect(g.check(live(other))).toBe("ok");
+  });
+
+  it("lets a click report expire with the activation", () => {
+    const { g, wait } = gate();
+    const f = {};
+    g.reporting(f);
+    g.frameInput(f);
+    wait(HOST_GESTURE_MS + 1);
+    expect(g.check(live(f))).toBe("no-click");
+  });
+
+  it("needs focus, an activation and the API", () => {
+    const { g } = gate();
+    const f = {};
+    g.reporting(f);
+    g.frameInput(f);
+    expect(g.check({ active: true, focused: false, frame: f })).toBe("no-click");
+    expect(g.check({ active: false, focused: true, frame: f })).toBe("no-click");
+    expect(g.check({ active: null, focused: true, frame: f })).toBe("unsupported");
+  });
+});
+
+describe("frame click gate, without a port (fallback)", () => {
+  it("refuses an activation input in bb could have given, then rate-limits", () => {
+    const { g, wait } = gate();
+    const f = {};
+    g.hostGesture();
+    wait(1000);
+    expect(g.check(live(f))).toBe("no-click");
+    wait(HOST_GESTURE_MS);
+    expect(g.check(live(f))).toBe("ok");
+    wait(100);
+    expect(g.check(live(f))).toBe("spent");
+    wait(400);
+    expect(g.check(live(f))).toBe("ok");
+  });
+
+  it("goes back to the fallback when a frame's page is replaced", () => {
+    const { g, wait } = gate();
+    const f = {};
+    g.reporting(f);
+    wait(10_000);
+    expect(g.check(live(f))).not.toBe("ok");
+    g.forget(f);
+    expect(g.check(live(f))).toBe("ok");
   });
 });

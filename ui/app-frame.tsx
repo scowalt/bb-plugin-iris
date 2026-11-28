@@ -6,7 +6,7 @@
 // composer or answer a waiting picker, and localStorage is kept per card on
 // the plugin's server. Nothing the agent wrote ever runs in this document.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import type { RpcContract } from "../shared/rpc";
@@ -35,40 +35,27 @@ const TOKENS = [
 // a confirmation outside the frame, with the exact text, and only a click there sends it. The
 // page can't reach that bar, cover it or click it.
 // Insert, copy and open a link are smaller, so a page may do them only right after the person
-// clicked inside the page itself, one request per click (ui/click-gate.ts decides).
+// clicked inside the page itself, one request per click. The frame's bridge reports its trusted
+// clicks over a private port; ui/click-gate.ts decides.
 const activation = () => (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
-const clicks = new ClickGate();
-/** The frame element the pointer is over, if any: focus entering it then came from a click. */
-let hoveredFrame: HTMLIFrameElement | null = null;
-let lapseTimer: ReturnType<typeof setInterval> | undefined;
+const clicks = new ClickGate<HTMLIFrameElement>();
 if (typeof window !== "undefined") {
   // Only input that grants an activation counts: a mouse press, a finished tap (a scroll ends in
   // pointercancel and grants none), and keys other than Tab and modifiers, which only move focus.
   addEventListener("mousedown", () => clicks.hostGesture(), true);
   addEventListener("pointerup", (e) => e.pointerType !== "mouse" && clicks.hostGesture(), true);
   addEventListener("touchend", () => clicks.hostGesture(), true);
-  addEventListener("keydown", (e) => (e.key === "Tab" ? clicks.tab() : !["Shift", "Control", "Alt", "Meta", "Escape"].includes(e.key) && clicks.hostGesture()), true);
-  // Focus moving into a frame blurs this window; with the pointer over that frame, it was a click there.
-  addEventListener("blur", () => {
-    const el = document.activeElement;
-    if (el instanceof HTMLIFrameElement) clicks.frameEntered(el === hoveredFrame);
-  });
+  addEventListener("keydown", (e) => !["Tab", "Shift", "Control", "Alt", "Meta", "Escape"].includes(e.key) && clicks.hostGesture(), true);
 }
 
 function gate(frame: HTMLIFrameElement | null): Gate {
+  if (!frame) return "no-click";
   const ua = activation();
-  const g = clicks.check({ active: ua ? ua.isActive : null, focused: frame !== null && document.activeElement === frame });
-  // A spent activation frees up once the browser lets it lapse; checked only while one is spent.
-  if (g === "ok" && lapseTimer === undefined) {
-    lapseTimer = setInterval(() => {
-      if (activation()?.isActive && clicks.isSpent) return;
-      clicks.lapsed();
-      clearInterval(lapseTimer);
-      lapseTimer = undefined;
-    }, 250);
-  }
-  return g;
+  return clicks.check({ active: ua ? ua.isActive : null, focused: document.activeElement === frame, frame });
 }
+
+/** A message from a page: on the window, or over the bridge's private port. */
+type PageMessage = { type: string; data: unknown };
 
 /** What a page asked to send, waiting for the person's click on the bar Iris draws. `text` is shown whole and is exactly what goes out. */
 type Pending = { kind: "send" | "submit"; text: string; run: () => void; at: number };
@@ -99,7 +86,7 @@ function denied(why: Gate) {
     why === "unsupported"
       ? "This browser can't confirm a click inside the card, so the card can't act on its own. Copy the text or answer in chat instead."
       : why === "spent"
-        ? "That click was already used. Click the button again in a few seconds."
+        ? "That click was already used. Click the button again."
         : "For safety, a card acts only on a fresh click inside it. Click the button again.",
   );
 }
@@ -231,19 +218,54 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
     if (w && host.current) w.postMessage({ __irisTheme: themeCss(host.current, palette) }, "*");
   }, [palette]);
 
+  // The bridge's first message hands over its private port: its trusted click reports, and the
+  // requests iris.* makes, travel there in order. Listening starts in the same commit that puts the
+  // page in the frame, before any of its script can run, and only a page's very first message may
+  // carry the port, so a page can't slip in a port of its own.
+  const handleRef = useRef<((m: PageMessage, from: Window | null) => void) | null>(null);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!doc || !el) return;
+    let first = true;
+    let port: MessagePort | null = null;
+    const onFirst = (e: MessageEvent) => {
+      if (e.source !== el.contentWindow || !e.data || e.data.__iris !== true) return;
+      const isFirst = first;
+      first = false;
+      if (!isFirst || e.data.type !== "port" || !e.ports[0]) return;
+      port = e.ports[0];
+      clicks.reporting(el);
+      port.onmessage = (ev: MessageEvent) => {
+        const m = ev.data as PageMessage | null;
+        if (!m || typeof m.type !== "string") return;
+        if (m.type === "input") clicks.frameInput(el);
+        else handleRef.current?.(m, null);
+      };
+    };
+    addEventListener("message", onFirst);
+    return () => {
+      removeEventListener("message", onFirst);
+      port?.close();
+      clicks.forget(el);
+    };
+  }, [doc]);
+
   useEffect(() => {
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow || !e.data || e.data.__iris !== true) return;
+      safely(e.data as PageMessage, e.source as Window);
+    };
+    const safely = (m: PageMessage, from: Window | null) => {
       try {
-        handle(e);
+        handle(m, from);
       } catch (error) {
         // A malformed message from a page is dropped; it never breaks the card.
         console.warn("Iris: ignored a message from a page", error);
       }
     };
-    const handle = (e: MessageEvent) => {
-      const { type, data } = e.data as { type: string; data: unknown };
+    handleRef.current = safely;
+    const handle = ({ type, data }: PageMessage, from: Window | null) => {
       if (type === "height") {
         setAlive(true);
         latestHeight.current = Math.max(kind === "react" ? 24 : 80, Math.min(1600, Number(data) || 0));
@@ -255,7 +277,8 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
         setErrors((list) => addError(list, { message: String(d.message ?? "Unknown error").slice(0, 2000), line: typeof d.line === "number" && d.line > 0 ? Math.floor(d.line) : undefined }));
       } else if (type === "icon" && kind === "react" && typeof data === "string" && /^[A-Za-z0-9]{1,64}$/.test(data)) {
         // Read-only: the shape of one of our own icons, from our own bundle.
-        const target = e.source as Window;
+        const target = from;
+        if (!target) return;
         loadIconNode(data).then((node) => target.postMessage({ __irisIcon: { key: data, node } }, "*"), () => undefined);
       } else if (type === "submit" || (type === "action" && (data as { kind?: unknown } | null)?.kind === "send")) {
         // Speaking for the person needs the person: a picker answer sent from a fresh click inside the
@@ -328,8 +351,6 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
       className="block w-full border-0 bg-transparent"
       style={{ height }}
       referrerPolicy="no-referrer"
-      onPointerEnter={(e) => (hoveredFrame = e.currentTarget)}
-      onPointerLeave={(e) => hoveredFrame === e.currentTarget && (hoveredFrame = null)}
     />
   ) : null;
 
@@ -349,6 +370,8 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
         )}
         {pending ? (
           <ConfirmBar
+            // A new request mounts a new bar, so it never shows new text with the old bar's armed state.
+            key={pending.at}
             pending={pending}
             app={kind === "react" ? "app" : "page"}
             onSend={() => {

@@ -13,6 +13,17 @@ const BRIDGE = (storage: Record<string, string>, kind: AppKind) => `
 <script>
 (() => {
   const post = (type, data) => parent.postMessage({ __iris: true, type, data }, "*");
+  // This runs before any of the page's code. It hands the parent a private port, bound here so the
+  // page can never reach it, and reports every trusted click and key press inside the frame over it:
+  // the parent lets a page insert, copy or open a link only right after one. The iris.* requests go
+  // over the same port, so each arrives after the click that caused it.
+  const channel = new MessageChannel();
+  const toParent = MessagePort.prototype.postMessage.bind(channel.port1);
+  parent.postMessage({ __iris: true, type: "port" }, "*", [channel.port2]);
+  const ask = (type, data) => toParent({ type, data });
+  const moves = ["Tab", "Shift", "Control", "Alt", "Meta", "Escape"];
+  addEventListener("pointerdown", (e) => { if (e.isTrusted) toParent({ type: "input" }); }, true);
+  addEventListener("keydown", (e) => { if (e.isTrusted && moves.indexOf(e.key) < 0) toParent({ type: "input" }); }, true);
   // Heights go out only when they change, so a resize that lands on the same height stays quiet.
   let lastHeight = -1;
   const height = (h) => { if (h !== lastHeight) { lastHeight = h; post("height", h); } };
@@ -27,11 +38,11 @@ const BRIDGE = (storage: Record<string, string>, kind: AppKind) => `
   };
   try { Object.defineProperty(window, "localStorage", { value: shim, configurable: true }); } catch {}
   window.iris = {
-    send: (text) => post("action", { kind: "send", args: [String(text)] }),
-    insert: (text) => post("action", { kind: "insert", args: [String(text)] }),
-    copy: (text) => post("action", { kind: "copy", args: [String(text)] }),
-    openUrl: (url) => post("action", { kind: "openUrl", args: [String(url)] }),
-    submit: (value) => post("submit", value === undefined ? null : JSON.parse(JSON.stringify(value))),
+    send: (text) => ask("action", { kind: "send", args: [String(text)] }),
+    insert: (text) => ask("action", { kind: "insert", args: [String(text)] }),
+    copy: (text) => ask("action", { kind: "copy", args: [String(text)] }),
+    openUrl: (url) => ask("action", { kind: "openUrl", args: [String(url)] }),
+    submit: (value) => ask("submit", value === undefined ? null : JSON.parse(JSON.stringify(value))),
   };
   ${
     kind === "react"
@@ -65,7 +76,7 @@ const BRIDGE = (storage: Record<string, string>, kind: AppKind) => `
   addEventListener("message", (e) => { if (e.source === parent && e.data && e.data.__irisTheme) { const s = document.getElementById("iris-theme"); if (s) s.textContent = e.data.__irisTheme; } });
   document.addEventListener("click", (e) => {
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
-    if (a) { e.preventDefault(); const h = a.getAttribute("href"); if (/^https:/.test(h)) post("action", { kind: "openUrl", args: [h] }); }
+    if (a) { e.preventDefault(); const h = a.getAttribute("href"); if (/^https:/.test(h)) ask("action", { kind: "openUrl", args: [h] }); }
   });
 })();
 </script>`;
