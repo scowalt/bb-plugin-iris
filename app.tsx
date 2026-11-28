@@ -81,8 +81,9 @@ function AskPicker({ interaction, submit, cancel }: PluginPendingInteractionProp
   }, []);
   return (
     <div ref={box} className="iris-picker group/picker px-1" aria-label={interaction.title}>
-      <div className="flex justify-end px-1">
-        <button type="button" onClick={() => void cancel()} className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-state-hover hover:text-foreground">
+      {/* data-iris-root scopes Iris's touch-target rule, so .iris-hit gives Skip a finger-sized hit area on phones. */}
+      <div data-iris-root="" className="flex justify-end px-1">
+        <button type="button" onClick={() => void cancel()} className="iris-hit inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-state-hover hover:text-foreground">
           <Glyph name="x" size={12} />
           Skip
         </button>

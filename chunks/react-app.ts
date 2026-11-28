@@ -1,12 +1,10 @@
-// The iris-react chunk, loaded into the parent on first use: the TSX
-// compiler and the frame runtime as text. Compiling here is a pure string
-// transform; the compiled app only ever runs inside the sandboxed frame.
+// The iris-react compiler chunk: sucrase and the import checks. Compiling is a
+// pure string transform; the compiled app only ever runs inside the sandboxed
+// frame. The server's iris_check loads this chunk in Node, so it holds no
+// browser code: the frame runtime (React, react-dom and the kit, inlined into
+// each app's srcdoc) is the separate react-runtime chunk.
 import { transform } from "sucrase";
-import runtime from "virtual:react-frame-runtime";
-import { checkImports, missingKitImports, type AppProblem } from "../core/react-kit";
-import { KIT_CSS } from "./react-frame/styles";
-
-export { runtime, KIT_CSS as css };
+import { checkImports, missingKitImports, type AppProblem } from "../core/react-kit-meta";
 
 export const MAX_SOURCE = 200_000;
 

@@ -1,24 +1,12 @@
-import { CHARTS, CODE, DIAGRAMS, PROJECT } from "./work";
-import { CONTENT, DATA, LAYOUT } from "./core";
-import { INPUTS, PICKERS, PLANNING } from "./plan";
-import { EVIDENCE } from "./evidence";
-import { LIVE_PROJECT } from "./live";
-import { DESIGN, MEDIA } from "./media";
-import { DATA_EXPLORE, GRAPHS, LIVE_CARDS, MATH } from "./explore";
-import { GRAPHICS, LEARNING } from "./learn";
-import { API, SHEETS } from "./inspect";
-import { REVIEW, TERMINAL } from "./review";
-import { LOCALIZATION, WHITEBOARD } from "./board";
-import { FILES, PLAYERS } from "./files";
-import { COMPUTE, RELEASE, TIME } from "./tools";
-import { ACCESSIBILITY, GEO } from "./interact";
-import { TRACKING } from "./track";
-import { AGENTS, DEBUG, DECISIONS, SCHEMA_DIFF, TEST_HISTORY, THEME_PREVIEW } from "./agents";
+// The full catalog: docs, examples and props for the validator, the agent's
+// prompt, iris_docs and the gallery. The card renderer and parser bundle the
+// slim ./runtime instead, generated from this.
 import type { ComponentSpec } from "./spec";
+import { CATALOG } from "./all";
+import { findComponent as findRuntime } from "./runtime";
 
 export * from "./spec";
-
-export const CATALOG: readonly ComponentSpec[] = [...LAYOUT, ...CONTENT, ...DATA, ...CHARTS, ...DIAGRAMS, ...CODE, ...PROJECT, ...TEST_HISTORY, ...AGENTS, ...DEBUG, ...EVIDENCE, ...LIVE_PROJECT, ...PLANNING, ...DECISIONS, ...INPUTS, ...PICKERS, ...MEDIA, ...DESIGN, ...THEME_PREVIEW, ...DATA_EXPLORE, ...MATH, ...GRAPHS, ...LIVE_CARDS, ...LEARNING, ...GRAPHICS, ...SHEETS, ...API, ...SCHEMA_DIFF, ...REVIEW, ...TERMINAL, ...WHITEBOARD, ...LOCALIZATION, ...PLAYERS, ...FILES, ...COMPUTE, ...TIME, ...RELEASE, ...ACCESSIBILITY, ...GEO, ...TRACKING];
+export { CATALOG };
 
 const byName = new Map<string, ComponentSpec>();
 const byAlias = new Map<string, ComponentSpec>();
@@ -33,9 +21,16 @@ for (const c of CATALOG) {
   }
 }
 
-/** The component a tag names: exact, alias, or case-insensitive. */
+/**
+ * The component a tag names: exact name, alias, or either in any case. The lookup
+ * itself lives in ./runtime (the slim catalog the renderer bundles); this returns
+ * the full spec with docs. The UI imports findComponent from ./runtime instead.
+ */
 export function findComponent(name: string): ComponentSpec | undefined {
-  return byName.get(name) ?? byAlias.get(name) ?? [...byName.values(), ...byAlias.values()].find((c) => c.name.toLowerCase() === name.toLowerCase());
+  const hit = byName.get(name) ?? byAlias.get(name);
+  if (hit) return hit;
+  const r = findRuntime(name);
+  return r ? byName.get(r.name) : undefined;
 }
 
 export const COMPONENT_NAMES = CATALOG.map((c) => c.name);

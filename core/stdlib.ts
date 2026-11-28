@@ -19,6 +19,23 @@ const list = (v: unknown, what: string): unknown[] => {
   throw new IrisError(`${what} needs a list`);
 };
 
+function extreme(a: unknown[], what: string, better: (x: number, best: number) => boolean): number {
+  const xs = a.length === 1 && Array.isArray(a[0]) ? (a[0] as unknown[]) : a;
+  if (!xs.length) return what === "min()" ? Infinity : -Infinity;
+  let best = num(xs[0], what);
+  for (let k = 1; k < xs.length; k++) {
+    const x = num(xs[k], what);
+    if (better(x, best)) best = x;
+  }
+  return best;
+}
+
+function total(l: unknown[], f: (x: unknown) => unknown): number {
+  let s = 0;
+  for (const x of l) s += Number(f(x)) || 0;
+  return s;
+}
+
 export function createGlobals(it: () => Interpreter, host: () => Host): Scope {
   const g = new Scope(null);
   const fn = (f: unknown, what: string) => it().toJs(f, what);
@@ -44,15 +61,19 @@ export function createGlobals(it: () => Interpreter, host: () => Host): Scope {
     abs: (x: unknown) => Math.abs(num(x, "abs()")),
     sqrt: (x: unknown) => Math.sqrt(num(x, "sqrt()")),
     clamp: (x: unknown, lo: unknown, hi: unknown) => Math.min(num(hi, "clamp()"), Math.max(num(lo, "clamp()"), num(x, "clamp()"))),
-    min: (...a: unknown[]) => Math.min(...(a.length === 1 && Array.isArray(a[0]) ? a[0] : a).map((x) => num(x, "min()"))),
-    max: (...a: unknown[]) => Math.max(...(a.length === 1 && Array.isArray(a[0]) ? a[0] : a).map((x) => num(x, "max()"))),
-    sum: (xs: unknown, by?: unknown) => list(xs, "sum()").reduce<number>((s, x) => s + (Number(picker(by, "sum()")(x)) || 0), 0),
+    // Loops, not Math.min(...xs): a spread of 100k+ items overflows the stack.
+    min: (...a: unknown[]) => extreme(a, "min()", (x, best) => x < best),
+    max: (...a: unknown[]) => extreme(a, "max()", (x, best) => x > best),
+    sum: (xs: unknown, by?: unknown) => total(list(xs, "sum()"), picker(by, "sum()")),
     avg: (xs: unknown, by?: unknown) => {
       const l = list(xs, "avg()");
-      return l.length ? l.reduce<number>((s, x) => s + (Number(picker(by, "avg()")(x)) || 0), 0) / l.length : 0;
+      return l.length ? total(l, picker(by, "avg()")) / l.length : 0;
     },
     median: (xs: unknown, by?: unknown) => {
-      const l = list(xs, "median()").map((x) => Number(picker(by, "median()")(x))).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
+      const f = picker(by, "median()");
+      const raw = list(xs, "median()");
+      it().chargeSort(raw.length);
+      const l = raw.map((x) => Number(f(x))).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
       if (!l.length) return 0;
       const m = Math.floor(l.length / 2);
       return l.length % 2 ? l[m] : (l[m - 1] + l[m]) / 2;
@@ -99,25 +120,35 @@ export function createGlobals(it: () => Interpreter, host: () => Host): Scope {
     len: (x: unknown) => (Array.isArray(x) || typeof x === "string" ? x.length : x && typeof x === "object" ? Object.keys(x).length : 0),
     first: (x: unknown) => (Array.isArray(x) ? x[0] : undefined),
     last: (x: unknown) => (Array.isArray(x) ? x[x.length - 1] : undefined),
+    // Null-prototype buckets: a key like "toString", "constructor" or "__proto__" is just a key.
     groupBy: (xs: unknown, by: unknown) => {
-      const out: Record<string, unknown[]> = {};
+      const out = Object.create(null) as Record<string, unknown[]>;
       const f = picker(by, "groupBy()");
-      for (const x of list(xs, "groupBy()")) (out[toText(f(x))] ??= []).push(x);
+      const l = list(xs, "groupBy()");
+      it().chargeItems(l.length);
+      for (const x of l) (out[toText(f(x))] ??= []).push(x);
       return out;
     },
     countBy: (xs: unknown, by: unknown) => {
-      const out: Record<string, number> = {};
+      const out = Object.create(null) as Record<string, number>;
       const f = picker(by, "countBy()");
-      for (const x of list(xs, "countBy()")) {
+      const l = list(xs, "countBy()");
+      it().chargeItems(l.length);
+      for (const x of l) {
         const k = toText(f(x));
         out[k] = (out[k] ?? 0) + 1;
       }
       return out;
     },
+    // Each key is read once (decorate, sort, undecorate); ties keep their order.
     sortBy: (xs: unknown, by: unknown, dir: unknown = "asc") => {
       const f = picker(by, "sortBy()");
       const sign = dir === "desc" ? -1 : 1;
-      return list(xs, "sortBy()").slice().sort((a, b) => sign * defaultCompare(f(a), f(b)));
+      const l = list(xs, "sortBy()");
+      it().chargeSort(l.length);
+      const keyed = l.map((x, i) => ({ k: f(x), i, x }));
+      keyed.sort((a, b) => sign * defaultCompare(a.k, b.k) || a.i - b.i);
+      return keyed.map((e) => e.x);
     },
     unique: (xs: unknown, by?: unknown) => {
       const f = picker(by, "unique()");

@@ -387,6 +387,9 @@ function cellText(v: unknown, format?: NumberFormat): ReactNode {
   return String(v);
 }
 
+/** One collator for every sort: localeCompare builds a new one per call. */
+const collator = new Intl.Collator("en", { numeric: true });
+
 export function Table({ rows, columns, onRowClick, dense, maxRows = 50 }: { rows: Row[]; columns?: (string | Column)[]; onRowClick?: (row: Row) => void; dense?: boolean; maxRows?: number }) {
   const list = Array.isArray(rows) ? rows : [];
   const cols: Column[] = (columns ?? Object.keys(list[0] ?? {})).map((c) => (typeof c === "string" ? { key: c } : c));
@@ -398,7 +401,7 @@ export function Table({ rows, columns, onRowClick, dense, maxRows = 50 }: { rows
       const x = a[sort.key];
       const y = b[sort.key];
       if (typeof x === "number" && typeof y === "number") return (x - y) * sort.dir;
-      return String(x ?? "").localeCompare(String(y ?? ""), "en", { numeric: true }) * sort.dir;
+      return collator.compare(String(x ?? ""), String(y ?? "")) * sort.dir;
     });
   }, [list, sort]);
   const per = Math.max(1, maxRows);
@@ -460,7 +463,80 @@ function niceTicks(min: number, max: number, count = 4): number[] {
   return out;
 }
 
-export function Chart({ data, x, y, type = "line", stacked = false, height = 180, format, labels }: { data: Row[]; x: string; y: string | string[]; type?: "line" | "area" | "bar"; stacked?: boolean; height?: number; format?: NumberFormat; labels?: Record<string, string> }) {
+type ChartType = "line" | "area" | "bar";
+
+/** Everything the chart draws except the hover state, computed once per data, size and theme. */
+function chartGeometry(rows: Row[], keys: string[], type: ChartType, stacked: boolean, height: number, format: NumberFormat | undefined, width: number) {
+  const val = (r: Row, key: string) => {
+    const n = Number(r[key]);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const stack = stacked && type !== "line";
+  let lo = 0;
+  let hi = 0;
+  for (const r of rows) {
+    let sum = 0;
+    for (const key of keys) {
+      const v = val(r, key);
+      sum += v;
+      if (!stack) {
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+    }
+    if (stack) {
+      if (sum < lo) lo = sum;
+      if (sum > hi) hi = sum;
+    }
+  }
+  hi = Math.max(hi, lo + 1);
+  const ticks = niceTicks(lo, hi);
+  const top = ticks[ticks.length - 1] ?? hi;
+  const bottom = ticks[0] ?? lo;
+  const tickText = ticks.map((t) => fmt(t, format ?? "compact"));
+  let longest = 0;
+  for (const t of tickText) longest = Math.max(longest, t.length);
+  const left = Math.min(64, 8 + longest * 6.4);
+  const pad = { l: left, r: 8, t: 8, b: 22 };
+  const iw = Math.max(10, width - pad.l - pad.r);
+  const ih = Math.max(40, height);
+  const sy = (v: number) => pad.t + ih - ((v - bottom) / (top - bottom || 1)) * ih;
+  const n = rows.length;
+  const band = n ? iw / n : iw;
+  const sx = (i: number) => (type === "bar" ? pad.l + band * i + band / 2 : pad.l + (n > 1 ? (i / (n - 1)) * iw : iw / 2));
+  const xs = rows.map((_, i) => sx(i));
+  const every = Math.max(1, Math.ceil((n * 48) / iw));
+  const base = rows.map(() => 0);
+  const layers = keys.map((key) => {
+    const from = [...base];
+    const to = rows.map((r, i) => (stack ? (base[i] += val(r, key)) : val(r, key)));
+    return { key, from, to, ys: to.map(sy) };
+  });
+  const bars =
+    type === "bar"
+      ? layers.flatMap((l, s) =>
+          rows.map((_, i) => {
+            const bw = stack ? band * 0.62 : (band * 0.72) / keys.length;
+            const bx = stack ? pad.l + band * i + band * 0.19 : pad.l + band * i + band * 0.14 + bw * s;
+            const y0 = sy(stack ? l.from[i] : 0);
+            const y1 = sy(l.to[i]);
+            return { s, i, x: bx, y: Math.min(y0, y1), w: Math.max(1, bw - 2), h: Math.max(0, Math.abs(y0 - y1)), rx: Math.min(3, bw / 4) };
+          }),
+        )
+      : [];
+  const paths =
+    type === "bar"
+      ? []
+      : layers.map((l) => {
+          const line = l.to.map((v, i) => `${i ? "L" : "M"}${xs[i].toFixed(1)} ${sy(v).toFixed(1)}`).join(" ");
+          const under = stack ? l.from.map((v, i) => [xs[i], sy(v)] as const).reverse() : [[sx(n - 1), sy(Math.max(bottom, 0))] as const, [sx(0), sy(Math.max(bottom, 0))] as const];
+          const area = type === "area" ? `${line} ${under.map(([a, b]) => `L${a.toFixed(1)} ${b.toFixed(1)}`).join(" ")} Z` : null;
+          return { key: l.key, line, area };
+        });
+  return { val, ticks: ticks.map((t, k) => ({ y: sy(t), zero: t === 0, text: tickText[k] })), pad, iw, ih, n, band, xs, every, layers, bars, paths, total: pad.t + ih + pad.b };
+}
+
+export function Chart({ data, x, y, type = "line", stacked = false, height = 180, format, labels }: { data: Row[]; x: string; y: string | string[]; type?: ChartType; stacked?: boolean; height?: number; format?: NumberFormat; labels?: Record<string, string> }) {
   const theme = useTheme();
   const box = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(560);
@@ -473,37 +549,13 @@ export function Chart({ data, x, y, type = "line", stacked = false, height = 180
     return () => ro.disconnect();
   }, []);
   const rows = Array.isArray(data) ? data : [];
-  const keys = (Array.isArray(y) ? y : [y]).filter((k) => typeof k === "string");
+  // Keyed by content, so a y list rebuilt on every render of the app keeps the geometry.
+  const keySig = JSON.stringify((Array.isArray(y) ? y : [y]).filter((k) => typeof k === "string"));
+  const keys = useMemo(() => JSON.parse(keySig) as string[], [keySig]);
+  const g = useMemo(() => chartGeometry(rows, keys, type, stacked, height, format, width), [rows, keys, type, stacked, height, format, width]);
+  const { pad, iw, ih, n, band, xs, total } = g;
   const colorOf = (k: number) => theme.series[k % theme.series.length];
-  const val = (r: Row, key: string) => {
-    const n = Number(r[key]);
-    return Number.isFinite(n) ? n : 0;
-  };
-  const stack = stacked && type !== "line";
-  const tops = rows.map((r) => keys.reduce((acc, key) => acc + val(r, key), 0));
-  const all = stack ? tops : rows.flatMap((r) => keys.map((key) => val(r, key)));
-  const lo = Math.min(0, ...all);
-  const hi = Math.max(0, ...all, lo + 1);
-  const ticks = niceTicks(lo, hi);
-  const top = ticks[ticks.length - 1] ?? hi;
-  const bottom = ticks[0] ?? lo;
-  const tickText = ticks.map((t) => fmt(t, format ?? "compact"));
-  const left = Math.min(64, 8 + Math.max(...tickText.map((t) => t.length)) * 6.4);
-  const pad = { l: left, r: 8, t: 8, b: 22 };
-  const iw = Math.max(10, width - pad.l - pad.r);
-  const ih = Math.max(40, height);
-  const sy = (v: number) => pad.t + ih - ((v - bottom) / (top - bottom || 1)) * ih;
-  const n = rows.length;
-  const band = n ? iw / n : iw;
-  const sx = (i: number) => (type === "bar" ? pad.l + band * i + band / 2 : pad.l + (n > 1 ? (i / (n - 1)) * iw : iw / 2));
   const xLabel = (i: number) => String(rows[i]?.[x] ?? "");
-  const every = Math.max(1, Math.ceil((n * 48) / iw));
-  const base = rows.map(() => 0);
-  const layers = keys.map((key) => {
-    const from = [...base];
-    const to = rows.map((r, i) => (stack ? (base[i] += val(r, key)) : val(r, key)));
-    return { key, from, to };
-  });
   const pick = (clientX: number) => {
     const el = box.current;
     if (!el || !n) return;
@@ -511,56 +563,57 @@ export function Chart({ data, x, y, type = "line", stacked = false, height = 180
     const i = type === "bar" ? Math.floor(px / band) : Math.round((px / iw) * (n - 1));
     setHover(Math.max(0, Math.min(n - 1, i)));
   };
-  const total = pad.t + ih + pad.b;
-  return (
-    <div className="ir-chart" ref={box} onPointerMove={(e) => pick(e.clientX)} onPointerLeave={() => setHover(null)}>
-      <svg height={total} viewBox={`0 0 ${width} ${total}`} role="img" aria-label={`${type} chart of ${keys.join(", ")} by ${x}`}>
-        {ticks.map((t, k) => (
+  // The grid, the labels and the lines don't change with the pointer, so hovering redraws only the marks.
+  const still = useMemo(
+    () => (
+      <>
+        {g.ticks.map((t, k) => (
           <g key={k}>
-            <line x1={pad.l} x2={pad.l + iw} y1={sy(t)} y2={sy(t)} stroke="var(--border)" strokeDasharray={t === 0 ? undefined : "2 3"} />
-            <text x={pad.l - 6} y={sy(t) + 3.5} textAnchor="end">
-              {tickText[k]}
+            <line x1={pad.l} x2={pad.l + iw} y1={t.y} y2={t.y} stroke="var(--border)" strokeDasharray={t.zero ? undefined : "2 3"} />
+            <text x={pad.l - 6} y={t.y + 3.5} textAnchor="end">
+              {t.text}
             </text>
           </g>
         ))}
-        {rows.map((_, i) =>
-          i % every === 0 ? (
-            <text key={i} x={sx(i)} y={pad.t + ih + 15} textAnchor="middle">
-              {xLabel(i).length > 12 ? `${xLabel(i).slice(0, 11)}…` : xLabel(i)}
+        {rows.map((r, i) => {
+          if (i % g.every !== 0) return null;
+          const label = String(r?.[x] ?? "");
+          return (
+            <text key={i} x={xs[i]} y={pad.t + ih + 15} textAnchor="middle">
+              {label.length > 12 ? `${label.slice(0, 11)}…` : label}
             </text>
-          ) : null,
-        )}
-        {type === "bar"
-          ? layers.map((l, s) =>
-              rows.map((_, i) => {
-                const bw = stack ? band * 0.62 : (band * 0.72) / keys.length;
-                const bx = stack ? pad.l + band * i + band * 0.19 : pad.l + band * i + band * 0.14 + bw * s;
-                const y0 = sy(stack ? l.from[i] : 0);
-                const y1 = sy(l.to[i]);
-                return <rect key={`${s}-${i}`} x={bx} y={Math.min(y0, y1)} width={Math.max(1, bw - 2)} height={Math.max(0, Math.abs(y0 - y1))} rx={Math.min(3, bw / 4)} fill={colorOf(s)} opacity={hover === null || hover === i ? 1 : 0.55} />;
-              }),
-            )
-          : layers.map((l, s) => {
-              const line = l.to.map((v, i) => `${i ? "L" : "M"}${sx(i).toFixed(1)} ${sy(v).toFixed(1)}`).join(" ");
-              const under = stack ? l.from.map((v, i) => [sx(i), sy(v)] as const).reverse() : [[sx(n - 1), sy(Math.max(bottom, 0))] as const, [sx(0), sy(Math.max(bottom, 0))] as const];
-              return (
-                <g key={l.key}>
-                  {type === "area" ? <path d={`${line} ${under.map(([a, b]) => `L${a.toFixed(1)} ${b.toFixed(1)}`).join(" ")} Z`} fill={colorOf(s)} opacity={0.16} /> : null}
-                  <path d={line} fill="none" stroke={colorOf(s)} strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" />
-                  {hover !== null ? <circle cx={sx(hover)} cy={sy(l.to[hover])} r={3.2} fill="var(--card)" stroke={colorOf(s)} strokeWidth={1.8} /> : null}
-                </g>
-              );
-            })}
-        {hover !== null && type !== "bar" ? <line x1={sx(hover)} x2={sx(hover)} y1={pad.t} y2={pad.t + ih} stroke="var(--muted-foreground)" strokeOpacity={0.35} /> : null}
+          );
+        })}
+        {g.paths.map((p, s) => (
+          <g key={p.key}>
+            {p.area ? <path d={p.area} fill={theme.series[s % theme.series.length]} opacity={0.16} /> : null}
+            <path d={p.line} fill="none" stroke={theme.series[s % theme.series.length]} strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" />
+          </g>
+        ))}
+      </>
+    ),
+    [g, rows, x, theme.series, pad, iw, ih, xs],
+  );
+  return (
+    <div className="ir-chart" ref={box} onPointerMove={(e) => pick(e.clientX)} onPointerLeave={() => setHover(null)}>
+      <svg height={total} viewBox={`0 0 ${width} ${total}`} role="img" aria-label={`${type} chart of ${keys.join(", ")} by ${x}`}>
+        {still}
+        {g.bars.map((b) => (
+          <rect key={`${b.s}-${b.i}`} x={b.x} y={b.y} width={b.w} height={b.h} rx={b.rx} fill={colorOf(b.s)} opacity={hover === null || hover === b.i ? 1 : 0.55} />
+        ))}
+        {hover !== null && type !== "bar"
+          ? g.layers.map((l, s) => <circle key={l.key} cx={xs[hover]} cy={l.ys[hover]} r={3.2} fill="var(--card)" stroke={colorOf(s)} strokeWidth={1.8} />)
+          : null}
+        {hover !== null && type !== "bar" ? <line x1={xs[hover]} x2={xs[hover]} y1={pad.t} y2={pad.t + ih} stroke="var(--muted-foreground)" strokeOpacity={0.35} /> : null}
       </svg>
       {hover !== null && rows[hover] ? (
-        <div className="ir-tip" style={{ left: Math.min(Math.max(0, sx(hover) + 10), width - 140) }}>
+        <div className="ir-tip" style={{ left: Math.min(Math.max(0, xs[hover] + 10), width - 140) }}>
           <div style={{ color: "var(--muted-foreground)", marginBottom: 2 }}>{xLabel(hover)}</div>
           {keys.map((key, s) => (
             <div key={key}>
               <i style={{ background: colorOf(s) }} />
               {labels?.[key] ?? key}
-              <b>{fmt(val(rows[hover], key), format)}</b>
+              <b>{fmt(g.val(rows[hover], key), format)}</b>
             </div>
           ))}
         </div>

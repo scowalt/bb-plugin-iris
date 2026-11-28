@@ -6,12 +6,12 @@
 // composer or answer a waiting picker, and localStorage is kept per card on
 // the plugin's server. Nothing the agent wrote ever runs in this document.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import type { RpcContract } from "../shared/rpc";
 import { CardRuntime, compile } from "../core/program";
-import type { AppProblem } from "../core/react-kit";
+import type { AppProblem } from "../core/react-kit-meta";
 import { EnvContext, type IrisEnv, useActions } from "./env";
 import { type Palette, usePalette } from "./palette";
 import { loadChunk } from "./chunks";
@@ -19,6 +19,8 @@ import { loadIconNode } from "./icons";
 import { Glyph } from "./views/kit";
 import { titleOf } from "./block";
 import { type AppKind, buildHtmlDoc, buildReactDoc } from "./app-doc";
+import { ClickGate, type Gate } from "./click-gate";
+import { pageAction, pageStorage } from "./frame-messages";
 
 export type { AppKind };
 
@@ -33,36 +35,27 @@ const TOKENS = [
 // a confirmation outside the frame, with the exact text, and only a click there sends it. The
 // page can't reach that bar, cover it or click it.
 // Insert, copy and open a link are smaller, so a page may do them only right after the person
-// used the page itself. The browser gives no event for a click inside a frame, so the parent
-// infers it: the page has focus, the window holds a live user activation, and no input in bb's
-// own window could have given that activation (so it came from inside a frame). They are rate-limited.
+// clicked inside the page itself, one request per click. The frame's bridge reports its trusted
+// clicks over a private port; ui/click-gate.ts decides.
 const activation = () => (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
-let lastHostGesture = -Infinity;
-let lastAction = -Infinity;
+const clicks = new ClickGate<HTMLIFrameElement>();
 if (typeof window !== "undefined") {
-  const mark = () => {
-    lastHostGesture = performance.now();
-  };
   // Only input that grants an activation counts: a mouse press, a finished tap (a scroll ends in
   // pointercancel and grants none), and keys other than Tab and modifiers, which only move focus.
-  addEventListener("mousedown", mark, true);
-  addEventListener("pointerup", (e) => e.pointerType !== "mouse" && mark(), true);
-  addEventListener("touchend", mark, true);
-  addEventListener("keydown", (e) => !["Tab", "Shift", "Control", "Alt", "Meta", "Escape"].includes(e.key) && mark(), true);
+  addEventListener("mousedown", () => clicks.hostGesture(), true);
+  addEventListener("pointerup", (e) => e.pointerType !== "mouse" && clicks.hostGesture(), true);
+  addEventListener("touchend", () => clicks.hostGesture(), true);
+  addEventListener("keydown", (e) => !["Tab", "Shift", "Control", "Alt", "Meta", "Escape"].includes(e.key) && clicks.hostGesture(), true);
 }
-/** Browsers keep a user activation alive for a few seconds; a host gesture inside that window rules the frame out. */
-const HOST_GESTURE_MS = 5500;
 
-type Gate = "ok" | "unsupported" | "no-click" | "spent";
 function gate(frame: HTMLIFrameElement | null): Gate {
+  if (!frame) return "no-click";
   const ua = activation();
-  if (!ua) return "unsupported";
-  if (frame === null || document.activeElement !== frame || !ua.isActive) return "no-click";
-  if (performance.now() - lastHostGesture < HOST_GESTURE_MS) return "no-click";
-  if (performance.now() - lastAction < 400) return "spent";
-  lastAction = performance.now();
-  return "ok";
+  return clicks.check({ active: ua ? ua.isActive : null, focused: document.activeElement === frame, frame });
 }
+
+/** A message from a page: on the window, or over the bridge's private port. */
+type PageMessage = { type: string; data: unknown };
 
 /** What a page asked to send, waiting for the person's click on the bar Iris draws. `text` is shown whole and is exactly what goes out. */
 type Pending = { kind: "send" | "submit"; text: string; run: () => void; at: number };
@@ -70,6 +63,9 @@ type Pending = { kind: "send" | "submit"; text: string; run: () => void; at: num
 const ARM_MS = 600;
 /** Longest message or answer a page may ask to send; longer ones are refused rather than shown in part. */
 const MAX_SEND = 20_000;
+/** AppFrame's actions only insert, copy, open and send, which never touch card state, so all frames share one empty runtime. */
+let emptyRuntime: CardRuntime | null = null;
+const sharedRuntime = () => (emptyRuntime ??= new CardRuntime(compile("")));
 
 /** The text a request would send: a string as is, anything else as JSON. Null when it can't be written down. */
 function wireText(value: unknown): string | null {
@@ -90,7 +86,7 @@ function denied(why: Gate) {
     why === "unsupported"
       ? "This browser can't confirm a click inside the card, so the card can't act on its own. Copy the text or answer in chat instead."
       : why === "spent"
-        ? "That click was already used. Click the button again in a few seconds."
+        ? "That click was already used. Click the button again."
         : "For safety, a card acts only on a fresh click inside it. Click the button again.",
   );
 }
@@ -108,13 +104,24 @@ function themeCss(el: Element, palette: Palette): string {
   return `:root{color-scheme:${dark ? "dark" : "light"};${[...vars, ...extra].map(([k, v]) => `${k}:${v}`).join(";")}}`;
 }
 
+/** The compiler (chunk react-app) and the frame runtime (chunk react-runtime), loaded together. */
 interface ReactChunk {
   runtime: string;
   css: string;
   compileApp(source: string): { ok: true; code: string } | { ok: false; problems: AppProblem[] };
 }
 
-type Prepared = { doc: string } | { problems: AppProblem[] } | null;
+function loadReact(): Promise<ReactChunk> {
+  return Promise.all([
+    loadChunk<Pick<ReactChunk, "compileApp">>("react-app"),
+    loadChunk<Pick<ReactChunk, "runtime" | "css">>("react-runtime"),
+  ]).then(([c, r]) => ({ compileApp: c.compileApp, runtime: r.runtime, css: r.css }));
+}
+
+type Prepared = { doc: string; nonce: string } | { problems: AppProblem[] } | null;
+
+/** A fresh value per page, so only that page's bridge can hand over its port. */
+const newNonce = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Math.random()}${performance.now()}`);
 
 export function AppFrame({ source, streaming, threadId, stateKey, submit, kind = "html" }: { source: string; streaming: boolean; threadId: string | null; stateKey: string | null; submit?: (v: unknown) => void; kind?: AppKind }) {
   const palette = usePalette();
@@ -133,12 +140,15 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
   const pendingRef = useRef<Pending | null>(null);
   const quietUntil = useRef(0);
   const reported = useRef(false);
+  // The page's latest height, kept while a request waits so it applies once the bar goes.
+  const latestHeight = useRef<number | null>(null);
   const ask = (p: Pending | null, quiet = 0) => {
     pendingRef.current = p;
     if (quiet) quietUntil.current = performance.now() + quiet;
+    if (!p && latestHeight.current !== null) setHeight(latestHeight.current);
     setPending(p);
   };
-  const runtime = useMemo(() => new CardRuntime(compile("")), []);
+  const runtime = sharedRuntime();
   const actions = useActions({ runtime, threadId, submit });
   const env = useMemo<IrisEnv>(() => ({ runtime, palette, mode: "fence", threadId, source, streaming, submit, ...actions }), [runtime, palette, threadId, source, streaming, submit, actions]);
 
@@ -153,7 +163,7 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
   useEffect(() => {
     if (kind !== "react" || streaming || chunk) return;
     let live = true;
-    loadChunk<ReactChunk>("react-app").then(
+    loadReact().then(
       (m) => live && setChunk(m),
       (e) => live && setChunk(e instanceof Error ? e : new Error(String(e))),
     );
@@ -166,17 +176,19 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
     if (streaming || !storage) return null;
     const el = host.current ?? document.body;
     const theme = themeCss(el, palette);
-    if (kind === "html") return { doc: buildHtmlDoc(source, theme, storage) };
+    const nonce = newNonce();
+    if (kind === "html") return { doc: buildHtmlDoc(source, theme, storage, nonce), nonce };
     if (!chunk) return null;
     if (chunk instanceof Error) return { problems: [{ message: `The React runtime didn't load: ${chunk.message}` }] };
     const compiled = chunk.compileApp(source);
     if (!compiled.ok) return { problems: compiled.problems };
-    return { doc: buildReactDoc(chunk.runtime, compiled.code, theme, storage, chunk.css) };
+    return { doc: buildReactDoc(chunk.runtime, compiled.code, theme, storage, chunk.css, nonce), nonce };
     // The theme is pushed live below; rebuilding the page would reset it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, streaming, storage === null, kind, chunk]);
 
   const doc = prepared && "doc" in prepared ? prepared.doc : null;
+  const nonce = prepared && "doc" in prepared ? prepared.nonce : null;
   const shown = prepared && "problems" in prepared ? prepared.problems : errors;
 
   useEffect(() => setErrors([]), [doc]);
@@ -190,7 +202,10 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
   useEffect(() => {
     setAlive(false);
     setStuck(false);
-    if (!doc) return;
+  }, [doc]);
+
+  useEffect(() => {
+    if (!doc || alive) return;
     // Count only time the page is on screen, so a busy or hidden tab never reads as a broken client.
     let shown = 0;
     const timer = setInterval(() => {
@@ -201,28 +216,75 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
       }
     }, 1000);
     return () => clearInterval(timer);
-  }, [doc]);
+  }, [doc, alive]);
 
   useEffect(() => {
     const w = frame.current?.contentWindow;
     if (w && host.current) w.postMessage({ __irisTheme: themeCss(host.current, palette) }, "*");
   }, [palette]);
 
+  // The bridge's first message hands over its private port: its trusted click reports, and the
+  // requests iris.* makes, travel there in order. Listening starts in the same commit that puts the
+  // page in the frame, before any of its script can run, and only a page's very first message may
+  // carry the port, and only with this page's nonce, so neither the page nor the one it replaced
+  // can slip in a port of its own.
+  const handleRef = useRef<((m: PageMessage, from: Window | null) => void) | null>(null);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!doc || !el) return;
+    let first = true;
+    let port: MessagePort | null = null;
+    const onFirst = (e: MessageEvent) => {
+      if (e.source !== el.contentWindow || !e.data || e.data.__iris !== true) return;
+      const isFirst = first;
+      first = false;
+      if (!isFirst || e.data.type !== "port" || e.data.data !== nonce || !e.ports[0]) return;
+      port = e.ports[0];
+      clicks.reporting(el);
+      port.onmessage = (ev: MessageEvent) => {
+        const m = ev.data as PageMessage | null;
+        if (!m || typeof m.type !== "string") return;
+        if (m.type === "input") clicks.frameInput(el);
+        else handleRef.current?.(m, null);
+      };
+    };
+    addEventListener("message", onFirst);
+    return () => {
+      removeEventListener("message", onFirst);
+      port?.close();
+      clicks.forget(el);
+    };
+  }, [doc, nonce]);
+
   useEffect(() => {
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow || !e.data || e.data.__iris !== true) return;
-      const { type, data } = e.data as { type: string; data: unknown };
-      if (type === "height") setAlive(true);
-      // While a request waits, the page can't resize itself to slide the bar under the pointer.
-      if (type === "height" && !pendingRef.current) setHeight(Math.max(kind === "react" ? 24 : 80, Math.min(1600, Number(data) || 0)));
-      else if (type === "error") setErrors((list) => addError(list, { message: String(data) }));
+      safely(e.data as PageMessage, e.source as Window);
+    };
+    const safely = (m: PageMessage, from: Window | null) => {
+      try {
+        handle(m, from);
+      } catch (error) {
+        // A malformed message from a page is dropped; it never breaks the card.
+        console.warn("Iris: ignored a message from a page", error);
+      }
+    };
+    handleRef.current = safely;
+    const handle = ({ type, data }: PageMessage, from: Window | null) => {
+      if (type === "height") {
+        setAlive(true);
+        latestHeight.current = Math.max(kind === "react" ? 24 : 80, Math.min(1600, Number(data) || 0));
+        // While a request waits, the page can't resize itself to slide the bar under the pointer.
+        if (!pendingRef.current) setHeight(latestHeight.current);
+      } else if (type === "error") setErrors((list) => addError(list, { message: String(data) }));
       else if (type === "app-error" && kind === "react" && data && typeof data === "object") {
         const d = data as { message?: unknown; line?: unknown };
         setErrors((list) => addError(list, { message: String(d.message ?? "Unknown error").slice(0, 2000), line: typeof d.line === "number" && d.line > 0 ? Math.floor(d.line) : undefined }));
       } else if (type === "icon" && kind === "react" && typeof data === "string" && /^[A-Za-z0-9]{1,64}$/.test(data)) {
         // Read-only: the shape of one of our own icons, from our own bundle.
-        const target = e.source as Window;
+        const target = from;
+        if (!target) return;
         loadIconNode(data).then((node) => target.postMessage({ __irisIcon: { key: data, node } }, "*"), () => undefined);
       } else if (type === "submit" || (type === "action" && (data as { kind?: unknown } | null)?.kind === "send")) {
         // Speaking for the person needs the person: a picker answer sent from a fresh click inside the
@@ -256,16 +318,17 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
           at: performance.now(),
         });
       } else if (type === "action") {
-        const a = data as { kind: string; args: unknown[] };
         // A page can't copy, insert or open anything on its own, only in answer to a click.
-        if (!["insert", "copy", "openUrl"].includes(a.kind)) return;
+        const a = pageAction(data);
+        if (!a) return;
         const g = gate(frame.current);
         if (g !== "ok") return denied(g);
-        actions.perform([{ $iris: "action", kind: a.kind as "insert", args: a.args }]);
+        actions.perform([{ $iris: "action", kind: a.kind, args: [a.text] }]);
       } else if (type === "storage" && stateKey) {
+        const snapshot = pageStorage(data);
+        if (!snapshot) return;
         clearTimeout(saveTimer);
-        const snapshot = JSON.stringify(data).length < 200_000 ? (data as Record<string, string>) : null;
-        if (snapshot) saveTimer = setTimeout(() => rpc.call("state_set", { key: stateKey, state: { storage: snapshot } }).catch(() => undefined), 500);
+        saveTimer = setTimeout(() => rpc.call("state_set", { key: stateKey, state: { storage: snapshot } }).catch(() => undefined), 500);
       }
     };
     addEventListener("message", onMessage);
@@ -285,7 +348,17 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
       </div>
     </section>
   );
-  const iframe = doc ? <iframe ref={frame} title={title} srcDoc={doc} sandbox="allow-scripts allow-forms" className="block w-full border-0 bg-transparent" style={{ height }} referrerPolicy="no-referrer" /> : null;
+  const iframe = doc ? (
+    <iframe
+      ref={frame}
+      title={title}
+      srcDoc={doc}
+      sandbox="allow-scripts allow-forms"
+      className="block w-full border-0 bg-transparent"
+      style={{ height }}
+      referrerPolicy="no-referrer"
+    />
+  ) : null;
 
   return (
     <EnvContext.Provider value={env}>
@@ -303,6 +376,8 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
         )}
         {pending ? (
           <ConfirmBar
+            // A new request mounts a new bar, so it never shows new text with the old bar's armed state.
+            key={pending.at}
             pending={pending}
             app={kind === "react" ? "app" : "page"}
             onSend={() => {
@@ -333,31 +408,72 @@ function ConfirmBar({ pending, app, onSend, onCancel }: { pending: Pending; app:
   const sendRef = useRef<HTMLButtonElement | null>(null);
   // Send wakes once the button has held still for ARM_MS inside the card: a layout shift there puts
   // it back to sleep, so it can't be slid under a click on its way. Scrolling moves the whole card
-  // and doesn't count, so the button never goes dim while the person scrolls to it.
+  // and doesn't count, so the button never goes dim while the person scrolls to it. The position is
+  // watched every frame only until Send wakes (and never while the tab is hidden); after that a
+  // resize of the card or the button, the pointer reaching the button and the click itself check it
+  // again, and any change puts Send back to sleep for another ARM_MS.
   const settledAt = useRef(pending.at);
+  const recheck = useRef<() => boolean>(() => false);
   useEffect(() => {
     setArmed(false);
     settledAt.current = pending.at;
     let last = "";
     let frame = 0;
-    const tick = () => {
+    const where = () => {
       const btn = sendRef.current;
       const host = btn?.closest("[data-iris-root]");
       const r = btn?.getBoundingClientRect();
       const h = host?.getBoundingClientRect();
-      const where = r && h ? `${Math.round(r.left - h.left)},${Math.round(r.top - h.top)}` : "";
-      if (where !== last) {
-        last = where;
-        settledAt.current = Math.max(settledAt.current, performance.now());
-        setArmed(false);
-      } else if (performance.now() - settledAt.current >= ARM_MS) setArmed(true);
+      return r && h ? `${Math.round(r.left - h.left)},${Math.round(r.top - h.top)}` : "";
+    };
+    /** True when the button is where it was; otherwise notes the move and puts Send to sleep. */
+    const still = () => {
+      const now = where();
+      if (now === last) return true;
+      last = now;
+      settledAt.current = Math.max(settledAt.current, performance.now());
+      setArmed(false);
+      return false;
+    };
+    const tick = () => {
+      frame = 0;
+      if (document.hidden) return;
+      if (still() && performance.now() - settledAt.current >= ARM_MS) return setArmed(true);
       frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    const watch = () => {
+      if (!frame && !document.hidden) frame = requestAnimationFrame(tick);
+    };
+    const wake = () => {
+      if (!still()) watch();
+    };
+    recheck.current = () => {
+      wake();
+      return performance.now() - settledAt.current >= ARM_MS;
+    };
+    // A hidden tab may have moved anything: coming back counts as a fresh layout.
+    const onVisible = () => {
+      if (document.hidden) return;
+      settledAt.current = Math.max(settledAt.current, performance.now());
+      setArmed(false);
+      watch();
+    };
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(wake);
+    const btn = sendRef.current;
+    const host = btn?.closest("[data-iris-root]");
+    if (ro && btn) ro.observe(btn);
+    if (ro && host) ro.observe(host);
+    document.addEventListener("visibilitychange", onVisible);
+    watch();
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      ro?.disconnect();
+      document.removeEventListener("visibilitychange", onVisible);
+      recheck.current = () => false;
+    };
   }, [pending]);
   const send = () => {
-    if (performance.now() - settledAt.current >= ARM_MS) onSend();
+    if (recheck.current()) onSend();
   };
   const what = pending.kind === "submit" ? `This ${app} wants to send this answer` : `This ${app} wants to send this message as you`;
   return (
@@ -371,7 +487,7 @@ function ConfirmBar({ pending, app, onSend, onCancel }: { pending: Pending; app:
         <button type="button" onClick={onCancel} className="inline-flex h-8 items-center rounded-full px-3.5 text-[13px] font-medium text-muted-foreground ring-1 ring-border hover:bg-state-hover hover:text-foreground">
           Don't send
         </button>
-        <button ref={sendRef} type="button" disabled={!armed} onClick={send} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-[13px] font-medium text-background hover:opacity-90 disabled:opacity-45">
+        <button ref={sendRef} type="button" disabled={!armed} onClick={send} onPointerEnter={() => recheck.current()} onPointerDown={() => recheck.current()} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-[13px] font-medium text-background hover:opacity-90 disabled:opacity-45">
           <Glyph name="send" size={13} />
           Send
         </button>

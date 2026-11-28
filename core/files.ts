@@ -213,10 +213,15 @@ export function iconSetLabels(contents: unknown): Map<string, string> {
   return out;
 }
 
+/** How much of an SVG svgSize() reads: 8 KB. */
+export const SVG_HEAD = 8192;
+
 /** An SVG's own size: width and height, else the viewBox. Units other than px are read as px. */
 export function svgSize(text: string): { width: number; height: number } | null {
   // The size lives in the opening tag: find where it starts, then its closing ">" with indexOf,
   // one forward pass with no regex backtracking.
+  // Only the head is read: the opening tag sits in the first few hundred bytes of any real SVG.
+  if (text.length > SVG_HEAD) text = text.slice(0, SVG_HEAD);
   const at = text.search(/<svg\b/i);
   const close = at < 0 ? -1 : text.indexOf(">", at);
   const tag = close < 0 ? undefined : text.slice(at, close + 1);

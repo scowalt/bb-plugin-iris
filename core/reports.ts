@@ -197,19 +197,29 @@ export function normalizeCoverage(input: unknown): CoverageRow[] {
 function lcov(text: string): CoverageRow[] {
   const out: CoverageRow[] = [];
   let cur: { file: string; lf: number; lh: number; bf: number; bh: number; fnf: number; fnh: number } | null = null;
-  for (const line of text.split("\n")) {
-    const [k, v] = [line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 1)];
-    if (k === "SF") cur = { file: relative(v.trim()), lf: 0, lh: 0, bf: 0, bh: 0, fnf: 0, fnh: 0 };
-    else if (cur && k === "LF") cur.lf = Number(v);
-    else if (cur && k === "LH") cur.lh = Number(v);
-    else if (cur && k === "BRF") cur.bf = Number(v);
-    else if (cur && k === "BRH") cur.bh = Number(v);
-    else if (cur && k === "FNF") cur.fnf = Number(v);
-    else if (cur && k === "FNH") cur.fnh = Number(v);
-    else if (cur && line.trim() === "end_of_record") {
+  const n = text.length;
+  // One pass over line starts: DA:, FN:, FNDA: and BRDA: lines (nearly all of a report) are skipped
+  // by their first characters, without splitting or slicing them.
+  for (let pos = 0; pos <= n; ) {
+    let end = text.indexOf("\n", pos);
+    if (end < 0) end = n;
+    const c = text.charCodeAt(pos);
+    if (c === 83 /* S */) {
+      if (text.startsWith("SF:", pos)) cur = { file: relative(text.slice(pos + 3, end).trim()), lf: 0, lh: 0, bf: 0, bh: 0, fnf: 0, fnh: 0 };
+    } else if (c === 76 /* L */) {
+      if (cur && text.startsWith("LF:", pos)) cur.lf = Number(text.slice(pos + 3, end));
+      else if (cur && text.startsWith("LH:", pos)) cur.lh = Number(text.slice(pos + 3, end));
+    } else if (c === 66 /* B */) {
+      if (cur && text.startsWith("BRF:", pos)) cur.bf = Number(text.slice(pos + 4, end));
+      else if (cur && text.startsWith("BRH:", pos)) cur.bh = Number(text.slice(pos + 4, end));
+    } else if (c === 70 /* F */) {
+      if (cur && text.startsWith("FNF:", pos)) cur.fnf = Number(text.slice(pos + 4, end));
+      else if (cur && text.startsWith("FNH:", pos)) cur.fnh = Number(text.slice(pos + 4, end));
+    } else if (c !== 68 /* D */ && cur && end - pos < 64 && text.slice(pos, end).trim() === "end_of_record") {
       out.push({ file: cur.file, lines: cur.lf ? (cur.lh / cur.lf) * 100 : 100, branches: cur.bf ? (cur.bh / cur.bf) * 100 : undefined, functions: cur.fnf ? (cur.fnh / cur.fnf) * 100 : undefined });
       cur = null;
     }
+    pos = end + 1;
   }
   return out;
 }

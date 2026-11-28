@@ -9,10 +9,38 @@ export const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'u
 /** JSON that is safe anywhere inside a <script> element. */
 export const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
-const BRIDGE = (storage: Record<string, string>, kind: AppKind) => `
+const BRIDGE = (storage: Record<string, string>, kind: AppKind, nonce: string) => `
 <script>
 (() => {
   const post = (type, data) => parent.postMessage({ __iris: true, type, data }, "*");
+  // This runs before any of the page's code. It hands the parent a private port (with this
+  // document's nonce, so no other document's port passes), bound here so the page can never reach
+  // it, and reports every trusted click inside the frame over it: the parent lets a page insert,
+  // copy or open a link only right after one. The iris.* requests go over the same port, so each
+  // arrives after the click that caused it. Everything the reports read is taken now, before the
+  // page could patch it.
+  const channel = new MessageChannel();
+  const toParent = MessagePort.prototype.postMessage.bind(channel.port1);
+  const getter = (proto, name) => Function.prototype.call.bind(Object.getOwnPropertyDescriptor(proto, name).get);
+  const keyOf = getter(KeyboardEvent.prototype, "key");
+  const detailOf = getter(UIEvent.prototype, "detail");
+  parent.postMessage({ __iris: true, type: "port", data: ${scriptJson(nonce)} }, "*", [channel.port2]);
+  const ask = (type, data) => toParent({ type, data });
+  // A click from the keyboard (Enter or Space on a button, detail 0) counts only once the person
+  // has clicked or tabbed inside the frame since it got focus: a page that takes focus on its own
+  // must not turn keys typed for bb into clicks. A touch that turns into a scroll makes no click.
+  let handled = false;
+  addEventListener("blur", (e) => { if (e.target === window) handled = false; });
+  addEventListener("keydown", (e) => { if (e.isTrusted && keyOf(e) === "Tab") handled = true; }, true);
+  addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    if (detailOf(e) > 0) handled = true;
+    else if (!handled) return;
+    toParent({ type: "input" });
+  }, true);
+  // Heights go out only when they change, so a resize that lands on the same height stays quiet.
+  let lastHeight = -1;
+  const height = (h) => { if (h !== lastHeight) { lastHeight = h; post("height", h); } };
   const store = ${scriptJson(storage)};
   const shim = {
     getItem: (k) => (Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null),
@@ -24,56 +52,63 @@ const BRIDGE = (storage: Record<string, string>, kind: AppKind) => `
   };
   try { Object.defineProperty(window, "localStorage", { value: shim, configurable: true }); } catch {}
   window.iris = {
-    send: (text) => post("action", { kind: "send", args: [String(text)] }),
-    insert: (text) => post("action", { kind: "insert", args: [String(text)] }),
-    copy: (text) => post("action", { kind: "copy", args: [String(text)] }),
-    openUrl: (url) => post("action", { kind: "openUrl", args: [String(url)] }),
-    submit: (value) => post("submit", value === undefined ? null : JSON.parse(JSON.stringify(value))),
+    send: (text) => ask("action", { kind: "send", args: [String(text)] }),
+    insert: (text) => ask("action", { kind: "insert", args: [String(text)] }),
+    copy: (text) => ask("action", { kind: "copy", args: [String(text)] }),
+    openUrl: (url) => ask("action", { kind: "openUrl", args: [String(url)] }),
+    submit: (value) => ask("submit", value === undefined ? null : JSON.parse(JSON.stringify(value))),
   };
   ${
     kind === "react"
       ? // The kit's root has no margins to collapse, so its box is the content's height, and it can shrink.
-        `const size = () => { const r = document.getElementById("root"); post("height", Math.ceil(r ? r.getBoundingClientRect().height : document.documentElement.scrollHeight)); };`
+        `const size = () => { const r = document.getElementById("root"); height(Math.ceil(r ? r.getBoundingClientRect().height : document.documentElement.scrollHeight)); };`
       : // The body's own box, not the document's scroll height: that never drops below the frame's
         // current height, so a short page would keep the first 320 px for good. A page that sizes
         // its body to the viewport keeps its height as before.
         `const mb = (el) => parseFloat(getComputedStyle(el).marginBottom) || 0;
   const size = () => {
     const b = document.body;
-    if (!b) return post("height", Math.ceil(document.documentElement.scrollHeight));
+    if (!b) return height(Math.ceil(document.documentElement.scrollHeight));
     let h = b.getBoundingClientRect().bottom + mb(b);
     for (const c of b.children) { const r = c.getBoundingClientRect(); if (r.width || r.height) h = Math.max(h, r.bottom + mb(c) + mb(b)); }
     // Content past the frame's bottom (a fixed-height body, deep overflow) still shows: then the scroll height counts.
     const sh = document.documentElement.scrollHeight;
-    post("height", Math.ceil(sh > innerHeight + 1 ? Math.max(h + scrollY, sh) : h + scrollY));
+    height(Math.ceil(sh > innerHeight + 1 ? Math.max(h + scrollY, sh) : h + scrollY));
   };
   addEventListener("error", (e) => post("error", String(e.message || e)));`
   }
   const ro = new ResizeObserver(size);
-  ro.observe(document.documentElement);
-  addEventListener("DOMContentLoaded", () => { const r = document.getElementById("root"); if (r) ro.observe(r); if (document.body) ro.observe(document.body); size(); });
+  ${
+    kind === "react"
+      ? // Only the app's root: the document's box follows the frame's own height, so watching it
+        // echoes every resize the parent makes back as another report.
+        `addEventListener("DOMContentLoaded", () => { const r = document.getElementById("root"); ro.observe(r || document.documentElement); size(); });`
+      : `ro.observe(document.documentElement);
+  addEventListener("DOMContentLoaded", () => { if (document.body) ro.observe(document.body); size(); });`
+  }
   addEventListener("load", size);
   addEventListener("message", (e) => { if (e.source === parent && e.data && e.data.__irisTheme) { const s = document.getElementById("iris-theme"); if (s) s.textContent = e.data.__irisTheme; } });
   document.addEventListener("click", (e) => {
     const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
-    if (a) { e.preventDefault(); const h = a.getAttribute("href"); if (/^https:/.test(h)) post("action", { kind: "openUrl", args: [h] }); }
+    if (a) { e.preventDefault(); const h = a.getAttribute("href"); if (/^https:/.test(h)) ask("action", { kind: "openUrl", args: [h] }); }
   });
 })();
 </script>`;
 
 /** Our head always comes first, so the no-network policy applies before anything the agent wrote. */
-export function head(theme: string, storage: Record<string, string>, kind: AppKind, css: string): string {
-  return `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1"><style id="iris-theme">${theme}</style><style>${css}</style>${BRIDGE(storage, kind)}`;
+export function head(theme: string, storage: Record<string, string>, kind: AppKind, css: string, nonce = ""): string {
+  return `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1"><style id="iris-theme">${theme}</style><style>${css}</style>${BRIDGE(storage, kind, nonce)}`;
 }
 
-export function buildHtmlDoc(source: string, theme: string, storage: Record<string, string>): string {
+/** `nonce` ties the bridge's port to this document; the parent accepts only a port that carries it. */
+export function buildHtmlDoc(source: string, theme: string, storage: Record<string, string>, nonce = ""): string {
   const css = "html,body{margin:0;background:transparent;color:var(--foreground);font-family:var(--font-sans,system-ui,sans-serif);font-size:14px}";
   // The parser folds the page's later <html> and <head> tags into this document.
-  return `<!doctype html><html><head>${head(theme, storage, "html", css)}</head>${source.replace(/^\s*<!doctype[^>]*>/i, "")}`;
+  return `<!doctype html><html><head>${head(theme, storage, "html", css, nonce)}</head>${source.replace(/^\s*<!doctype[^>]*>/i, "")}`;
 }
 
 /** The runtime is checked at build time to hold no </script or <!--; the app travels as a JSON string. */
-export function buildReactDoc(runtime: string, code: string, theme: string, storage: Record<string, string>, css: string): string {
-  return `<!doctype html><html><head>${head(theme, storage, "react", css)}</head><body><div id="root"></div><script>${runtime}</script><script>__irisRun(${scriptJson(code)})</script></body></html>`;
+export function buildReactDoc(runtime: string, code: string, theme: string, storage: Record<string, string>, css: string, nonce = ""): string {
+  return `<!doctype html><html><head>${head(theme, storage, "react", css, nonce)}</head><body><div id="root"></div><script>${runtime}</script><script>__irisRun(${scriptJson(code)})</script></body></html>`;
 }
 

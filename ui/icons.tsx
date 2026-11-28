@@ -1,5 +1,7 @@
-// Lucide icons drawn as inline SVG. Iris's own UI icons ship in the main
-// bundle; any other name an agent writes loads the full set once, on demand.
+// Lucide icons drawn as inline SVG. Every icon Iris's own UI, its chunks and the
+// site name in code ships in the main bundle (tests/icons.test.ts keeps CORE
+// complete), so drawing Iris itself never fetches the full set; any other name
+// an agent writes loads the full set once, on demand.
 import { useEffect, useState, type CSSProperties } from "react";
 import {
   AppWindow, ArrowDown, ArrowDownRight, ArrowRight, ArrowUp, ArrowUpRight, Ban, Calculator, Check, ChevronDown, ChevronLeft, ChevronRight,
@@ -12,6 +14,11 @@ import {
   ArrowLeft, Flag, Shuffle,
   StepBack, StepForward, MessageSquare, MessageSquarePlus, ListVideo, RotateCw, Maximize, Volume2, VolumeX, FolderTree, FileCode, FileText, FileImage, Type, ZoomIn, ZoomOut, ChevronUp,
   Send, ShieldCheck, Ellipsis, Pin, PinOff, Image,
+  Activity, ArrowDownWideNarrow, BadgeCheck, BellRing, Bot, Braces, Bug, CalendarClock, CalendarOff, ChartLine, ChevronsDownUp, ClipboardCopy, Clock,
+  ClockAlert, Download, EyeOff, Feather, FilePenLine, FileQuestion, FileX, FlaskConical, Gauge, Globe, GripVertical, Group, KeyRound, Languages,
+  LayoutGrid, Link, ListChecks, Loader, Monitor, MonitorOff, Moon, MoveHorizontal, MoveUpRight, OctagonAlert, PanelLeft, Pencil, Pipette, Radio,
+  Radius, Rocket, Rows3, Scale, ScanSearch, SearchX, ServerOff, Sigma, Smartphone, Square, SquareArrowOutUpRight, SquareFunction, SquareRoundCorner,
+  SquareTerminal, StickyNote, Table2, Terminal, TextCursorInput, Timer, Trash2, UserRound, WifiOff,
   type IconNode,
 } from "lucide";
 import { loadChunk } from "./chunks";
@@ -30,6 +37,11 @@ const CORE: Record<string, IconNode> = {
   ArrowLeft, Flag, Shuffle,
   StepBack, StepForward, MessageSquare, MessageSquarePlus, ListVideo, RotateCw, Maximize, Volume2, VolumeX, FolderTree, FileCode, FileText, FileImage, Type, ZoomIn, ZoomOut, ChevronUp,
   Send, ShieldCheck, Ellipsis, Pin, PinOff, Image,
+  Activity, ArrowDownWideNarrow, BadgeCheck, BellRing, Bot, Braces, Bug, CalendarClock, CalendarOff, ChartLine, ChevronsDownUp, ClipboardCopy, Clock,
+  ClockAlert, Download, EyeOff, Feather, FilePenLine, FileQuestion, FileX, FlaskConical, Gauge, Globe, GripVertical, Group, KeyRound, Languages,
+  LayoutGrid, Link, ListChecks, Loader, Monitor, MonitorOff, Moon, MoveHorizontal, MoveUpRight, OctagonAlert, PanelLeft, Pencil, Pipette, Radio,
+  Radius, Rocket, Rows3, Scale, ScanSearch, SearchX, ServerOff, Sigma, Smartphone, Square, SquareArrowOutUpRight, SquareFunction, SquareRoundCorner,
+  SquareTerminal, StickyNote, Table2, Terminal, TextCursorInput, Timer, Trash2, UserRound, WifiOff,
 };
 
 let all: Record<string, IconNode> | null = null;
