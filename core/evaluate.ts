@@ -236,9 +236,9 @@ export class Interpreter {
           case "!":
             return !v;
           case "-":
-            return -(v as number);
+            return -toNum(v);
           case "+":
-            return Number(v);
+            return toNum(v);
           case "typeof":
             return isFnValue(v) ? "function" : Array.isArray(v) ? "array" : v === null ? "null" : typeof v;
         }
@@ -270,7 +270,7 @@ export class Interpreter {
       case "assign":
         return this.assign(e, scope);
       case "update": {
-        const before = Number(this.eval(e.target, scope));
+        const before = toNum(this.eval(e.target, scope));
         const after = e.op === "++" ? before + 1 : before - 1;
         this.store(e.target, after, scope);
         return e.prefix ? after : before;
@@ -326,13 +326,13 @@ export class Interpreter {
         local.scope.vars.set(name, value);
         return;
       }
-      local.scope.vars.set(name, setPath(local.value, path, value, target));
+      local.scope.vars.set(name, setPath(local.value, path, value, target, this));
       return;
     }
     if (!this.host.hasState(name)) {
       throw new IrisError(`${name} is not state, so it can't change. Declare it with <state ${name}={...} />.`, target.start, target.end);
     }
-    this.host.setState(name, path.length === 0 ? value : setPath(this.host.getState(name), path, value, target));
+    this.host.setState(name, path.length === 0 ? value : setPath(this.host.getState(name), path, value, target, this));
   }
 
   callExpr(e: Extract<Expr, { t: "call" }>, scope: Scope): unknown {
@@ -441,26 +441,40 @@ function bindParam(it: Interpreter, p: Param, arg: unknown, scope: Scope) {
   }
 }
 
+/** Numeric conversion that never invokes native Array.prototype.toString() on nested lists. */
+function toNum(v: unknown, depth = 0): number {
+  if (typeof v === "number") return v;
+  if (typeof v === "boolean" || v === null) return Number(v);
+  if (v === undefined) return NaN;
+  if (typeof v === "string") return Number(v);
+  if (Array.isArray(v)) {
+    if (v.length === 0) return 0;
+    if (v.length === 1 && depth < 16) return toNum(v[0], depth + 1);
+    return NaN;
+  }
+  return NaN;
+}
+
 export function binary(op: string, l: unknown, r: unknown): unknown {
   switch (op) {
     case "+":
-      if (typeof l === "string" || typeof r === "string") {
+      if (typeof l === "string" || typeof r === "string" || (typeof l === "object" && l !== null) || (typeof r === "object" && r !== null)) {
         const a = toText(l);
         const b = toText(r);
         if (a.length + b.length > MAX_STRING) throw tooLongText("Joining these strings with +");
         return a + b;
       }
-      return (l as number) + (r as number);
+      return toNum(l) + toNum(r);
     case "-":
-      return (l as number) - (r as number);
+      return toNum(l) - toNum(r);
     case "*":
-      return (l as number) * (r as number);
+      return toNum(l) * toNum(r);
     case "/":
-      return (l as number) / (r as number);
+      return toNum(l) / toNum(r);
     case "%":
-      return (l as number) % (r as number);
+      return toNum(l) % toNum(r);
     case "**":
-      return (l as number) ** (r as number);
+      return toNum(l) ** toNum(r);
     case "==":
     case "===":
       return l === r || (l == null && r == null) || (typeof l !== typeof r && (typeof l === "number" || typeof r === "number") && !Array.isArray(l) && !Array.isArray(r) && plainString(l) === plainString(r));
@@ -468,13 +482,13 @@ export function binary(op: string, l: unknown, r: unknown): unknown {
     case "!==":
       return !binary("==", l, r);
     case "<":
-      return (l as number) < (r as number);
+      return typeof l === "string" && typeof r === "string" ? l < r : toNum(l) < toNum(r);
     case ">":
-      return (l as number) > (r as number);
+      return typeof l === "string" && typeof r === "string" ? l > r : toNum(l) > toNum(r);
     case "<=":
-      return (l as number) <= (r as number);
+      return typeof l === "string" && typeof r === "string" ? l <= r : toNum(l) <= toNum(r);
     case ">=":
-      return (l as number) >= (r as number);
+      return typeof l === "string" && typeof r === "string" ? l >= r : toNum(l) >= toNum(r);
   }
   throw new IrisError(`Unknown operator ${op}`);
 }
@@ -531,20 +545,20 @@ function plainCopy(v: object): Record<string, unknown> {
   return out;
 }
 
-function setPath(base: unknown, path: unknown[], value: unknown, at: { start: number; end: number }): unknown {
+function setPath(base: unknown, path: unknown[], value: unknown, at: { start: number; end: number }, it: Interpreter): unknown {
   if (path.length === 0) return value;
   const [head, ...rest] = path;
-  const key = String(head);
-  if (BLOCKED.has(key)) throw new IrisError(`"${key}" can't be assigned`, at.start, at.end);
   if (Array.isArray(base)) {
     const copy = base.slice();
-    const k = Number(head);
+    const k = toNum(head);
     if (!Number.isInteger(k) || k < 0 || k > 100_000) throw new IrisError("A list index must be a whole number", at.start, at.end);
-    copy[k] = setPath(copy[k], rest, value, at);
+    copy[k] = setPath(copy[k], rest, value, at, it);
     return copy;
   }
+  const key = typeof head === "number" ? String(head) : nativeText(head, it);
+  if (BLOCKED.has(key)) throw new IrisError(`"${key}" can't be assigned`, at.start, at.end);
   const obj = base && typeof base === "object" ? plainCopy(base) : {};
-  obj[key] = setPath(obj[key], rest, value, at);
+  obj[key] = setPath(obj[key], rest, value, at, it);
   return obj;
 }
 
@@ -559,7 +573,8 @@ const exprName = (e: Expr): string => {
 function describeProp(e: Extract<Expr, { t: "mem" }>, it: Interpreter, scope: Scope): string {
   if (!e.computed) return `"${(e.prop as { v: string }).v}"`;
   try {
-    return `[${JSON.stringify(it.eval(e.prop, scope))}]`;
+    const t = toText(it.eval(e.prop, scope));
+    return `[${JSON.stringify(t.length > 80 ? `${t.slice(0, 77)}...` : t)}]`;
   } catch {
     return "a field";
   }
@@ -576,7 +591,8 @@ const STRING_METHODS = new Set([
 const NUMBER_METHODS = new Set(["toFixed", "toPrecision", "toLocaleString", "toString"]);
 const FN_ARG_METHODS = new Set(["map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every", "reduce", "reduceRight", "flatMap", "forEach", "sort"]);
 
-const STRING_FIRST_ARG_METHODS = new Set(["split", "includes", "startsWith", "endsWith", "indexOf", "lastIndexOf", "localeCompare"]);
+const STRING_FIRST_ARG_METHODS = new Set(["split", "includes", "startsWith", "endsWith", "indexOf", "lastIndexOf"]);
+const STRING_NUM_ARG_METHODS = new Set(["slice", "substring", "at", "charAt"]);
 
 function getMember(obj: unknown, keyRaw: unknown, at: { start: number; end: number }, it: Interpreter): unknown {
   const key = typeof keyRaw === "number" ? keyRaw : nativeText(keyRaw, it);
@@ -599,8 +615,15 @@ function getMember(obj: unknown, keyRaw: unknown, at: { start: number; end: numb
         if (key === "repeat" || key === "padStart" || key === "padEnd" || key === "replaceAll" || key === "replace" || key === "concat") {
           return boundedString(obj, key, native, it);
         }
-        if (STRING_FIRST_ARG_METHODS.has(key) && native[0] !== undefined) {
-          native[0] = nativeText(native[0], it);
+        if (key === "localeCompare") {
+          const cmp = native[0] === undefined ? "undefined" : nativeText(native[0], it);
+          return typeof native[1] === "string" ? obj.localeCompare(cmp, native[1]) : obj.localeCompare(cmp);
+        }
+        if (STRING_FIRST_ARG_METHODS.has(key)) {
+          if (native[0] !== undefined) native[0] = nativeText(native[0], it);
+          if (native[1] !== undefined) native[1] = toNum(native[1]);
+        } else if (STRING_NUM_ARG_METHODS.has(key)) {
+          for (let k = 0; k < native.length; k++) if (native[k] !== undefined) native[k] = toNum(native[k]);
         }
         return (String.prototype[key as keyof string] as (...a: unknown[]) => unknown).apply(obj, native);
       });
@@ -609,7 +632,11 @@ function getMember(obj: unknown, keyRaw: unknown, at: { start: number; end: numb
   }
   if (typeof obj === "number") {
     if (typeof key === "string" && NUMBER_METHODS.has(key)) {
-      return markSafe((...args: unknown[]) => (Number.prototype[key as keyof number] as (...a: unknown[]) => unknown).apply(obj, args));
+      return markSafe((...args: unknown[]) => {
+        if (key === "toLocaleString") return typeof args[0] === "string" ? obj.toLocaleString(args[0]) : obj.toLocaleString();
+        const safe = args.map((x) => (x === undefined ? undefined : toNum(x)));
+        return (Number.prototype[key as keyof number] as (...a: unknown[]) => unknown).apply(obj, safe);
+      });
     }
     return undefined;
   }
@@ -644,7 +671,14 @@ function arrayMethod(arr: unknown[], key: string, it: Interpreter): (...a: unkno
         return arr.concat(...a);
       }
       case "flat":
-        return flatten(arr, a[0] === undefined ? 1 : Number(a[0]), it, []);
+        return flatten(arr, a[0] === undefined ? 1 : toNum(a[0]), it, []);
+      case "slice":
+      case "at":
+        return (Array.prototype[key] as (...x: unknown[]) => unknown).apply(arr, a.map((x) => (x === undefined ? undefined : toNum(x))));
+      case "includes":
+      case "indexOf":
+      case "lastIndexOf":
+        return (Array.prototype[key] as (...x: unknown[]) => unknown).apply(arr, a.length > 1 && a[1] !== undefined ? [a[0], toNum(a[1])] : a);
       case "flatMap": {
         const fn = a[0] as (v: unknown, k: number) => unknown;
         const out: unknown[] = [];
@@ -747,10 +781,14 @@ const count = (s: string, sub: string): number => {
  */
 function boundedString(s: string, key: string, args: unknown[], it: Interpreter): string {
   let bound = 0;
-  if (key === "repeat") bound = s.length * Math.max(0, Number(args[0]) || 0);
-  else if (key === "padStart" || key === "padEnd") {
-    bound = Number(args[0]) || 0;
-    if (args[1] !== undefined) args = [args[0], nativeText(args[1], it)];
+  if (key === "repeat") {
+    const n = toNum(args[0]);
+    args = [n];
+    bound = s.length * Math.max(0, n || 0);
+  } else if (key === "padStart" || key === "padEnd") {
+    const n = toNum(args[0]);
+    bound = n || 0;
+    args = args[1] !== undefined ? [n, nativeText(args[1], it)] : [n];
   } else if (key === "concat") {
     // Each argument as the native method reads it, but built with a cap: a nested list joins with commas.
     args = args.map((x) => nativeText(x, it));

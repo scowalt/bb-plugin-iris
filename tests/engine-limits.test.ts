@@ -300,6 +300,25 @@ describe("text caps outside string methods", () => {
     expect(() => run("'x'.split(range(20).reduce((a) => [a, a], ['x']))")).toThrow(/over 1,048,576 characters|too much work/);
     expect(() => run("['a', 'b'].join(range(20).reduce((a) => [a, a], ['x']))")).toThrow(/over 1,048,576 characters|too much work/);
     expect(() => run("'x'.replace('x', () => range(20).reduce((a) => [a, a], ['x']))")).toThrow(/over 1,048,576 characters|too much work/);
+    expect(() => run("(range(22).reduce((a) => [a, a], ['x'])) + 1")).toThrow(/over 1,048,576 characters/);
+    expect(() => {
+      const rt = new CardRuntime(compile("<state obj={{}} />"), {});
+      rt.interp.steps = 0;
+      rt.interp.eval(parseExpression("((u) => { obj[u] = 1; })(range(22).reduce((a) => [a, a], ['x']))"), rt.globals);
+    }).toThrow(/over 1,048,576 characters|too much work/);
+    let nullErr = "";
+    try {
+      run("null[range(20).reduce((a) => [a, a], ['x'])]");
+    } catch (e) {
+      nullErr = e instanceof Error ? e.message : String(e);
+    }
+    expect(nullErr.length).toBeLessThan(200);
+    expect(run("'a'.localeCompare('b', range(20).reduce((a) => [a, a], ['x']))")).toBe(-1);
+    const t0 = performance.now();
+    expect(Number.isNaN(run("+(range(22).reduce((a) => [a, a], ['x']))"))).toBe(true);
+    expect(Number.isNaN(run("-(range(22).reduce((a) => [a, a], ['x']))"))).toBe(true);
+    expect(run("'a'.repeat(range(22).reduce((a) => [a, a], ['x']))")).toBe("");
+    expect(performance.now() - t0).toBeLessThan(100);
     expect(run("`${[1, [2, 3]]} ${({ a: 1 }).a}`")).toBe("1, 2, 3 1");
   });
 
