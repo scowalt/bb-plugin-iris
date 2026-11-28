@@ -4,19 +4,45 @@
 // installs never run this script. Chunks live in dist/ because bb's Tailwind
 // scan skips it (chunk sources in chunks/ are scanned, so their utility
 // classes land in the main app.css).
+//
+// Each entry is built on its own, with code splitting, so a dynamic import()
+// becomes its own file (Scene's glTF loader) and editing one chunk re-hashes only
+// that chunk. Files are written uncompressed: the server compresses on request.
+// It also writes core/catalog/runtime-data.ts, the slim catalog the main bundle
+// uses, from the full catalog.
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outdir = join(root, "dist", "chunks");
-const ENTRIES = { icons: "chunks/icons.ts", "react-app": "chunks/react-app.ts", katex: "chunks/katex.ts", graph: "chunks/graph.ts", play: "chunks/play.tsx", scene: "chunks/scene.tsx", sheet: "chunks/sheet.tsx", inspect: "chunks/inspect.tsx", codework: "chunks/codework.tsx", board: "chunks/board.tsx", l10n: "chunks/strings.tsx", assets: "chunks/assets.tsx", pdf: "chunks/pdf.tsx", tools: "chunks/tools.tsx", interact: "chunks/interact.tsx", track: "chunks/track.tsx", compare: "chunks/compare.tsx", snapshot: "chunks/snapshot.ts", review: "chunks/review.tsx", "geo-world": "assets/geo/world.json", "geo-us": "assets/geo/us.json", "pdf-worker": "node_modules/pdfjs-dist/build/pdf.worker.min.mjs", agents: "chunks/agents.tsx", debug: "chunks/debug.tsx", craft: "chunks/craft.tsx" };
+const ENTRIES = { icons: "chunks/icons.ts", "react-app": "chunks/react-app.ts", "react-runtime": "chunks/react-runtime.ts", gallery: "chunks/gallery.tsx", katex: "chunks/katex.ts", graph: "chunks/graph.ts", play: "chunks/play.tsx", scene: "chunks/scene.tsx", sheet: "chunks/sheet.tsx", inspect: "chunks/inspect.tsx", codework: "chunks/codework.tsx", board: "chunks/board.tsx", l10n: "chunks/strings.tsx", assets: "chunks/assets.tsx", pdf: "chunks/pdf.tsx", tools: "chunks/tools.tsx", interact: "chunks/interact.tsx", track: "chunks/track.tsx", compare: "chunks/compare.tsx", snapshot: "chunks/snapshot.ts", review: "chunks/review.tsx", "geo-world": "assets/geo/world.json", "geo-us": "assets/geo/us.json", "pdf-worker": "node_modules/pdfjs-dist/build/pdf.worker.min.mjs", agents: "chunks/agents.tsx", debug: "chunks/debug.tsx", craft: "chunks/craft.tsx" };
+
+// The slim runtime catalog (names, aliases, children kinds, coerced props),
+// derived from the full catalog. tests/catalog-runtime.test.ts fails when it is stale.
+{
+  const gen = await build({
+    absWorkingDir: root,
+    stdin: { contents: 'export { CATALOG } from "./core/catalog/all.ts"; export { deriveRuntimeRows, renderRuntimeData } from "./core/catalog/derive.ts";', resolveDir: root, loader: "ts" },
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+    logLevel: "warning",
+  });
+  const { CATALOG, deriveRuntimeRows, renderRuntimeData } = await import(`data:text/javascript;base64,${Buffer.from(gen.outputFiles[0].text).toString("base64")}`);
+  const file = join(root, "core", "catalog", "runtime-data.ts");
+  const text = renderRuntimeData(deriveRuntimeRows(CATALOG));
+  if ((await readFile(file, "utf8").catch(() => "")) !== text) {
+    await writeFile(file, text);
+    console.log("wrote core/catalog/runtime-data.ts");
+  }
+}
 
 // The iris-react frame runtime: React, react-dom and the kit as one classic
-// script, inlined into each app's srcdoc by the react-app chunk.
+// script, inlined into each app's srcdoc from the react-runtime chunk.
 const frame = await build({
   absWorkingDir: root,
   entryPoints: ["chunks/react-frame/runtime.tsx"],
@@ -55,18 +81,18 @@ const SHARED = { react: "react", "react/jsx-runtime": "jsxRuntime", "@get-bb/plu
 const CALL_THROUGH = new Set(["sdk", "iris"]);
 const FORBIDDEN = [/node_modules\/react\//, /node_modules\/react-dom\//, /node_modules\/scheduler\//, /node_modules\/@get-bb\//, /(^|\/)ui\//];
 
-async function importedNames() {
-  const { readdir } = await import("node:fs/promises");
+/** The names each shared module must export for these source files (an entry's own inputs). */
+async function importedNames(files) {
   const names = Object.fromEntries(Object.keys(SHARED).map((k) => [k, new Set()]));
   names["react/jsx-runtime"] = new Set(["jsx", "jsxs", "Fragment"]);
-  for (const f of await readdir(join(root, "chunks"))) {
-    if (!/\.tsx?$/.test(f)) continue;
-    const src = await readFile(join(root, "chunks", f), "utf8");
+  for (const f of files) {
+    if (!/\.tsx?$/.test(f) || f.includes("node_modules/")) continue;
+    const src = await readFile(join(root, f), "utf8");
     for (const m of src.matchAll(/import\s+(type\s+)?([^;]*?)\s+from\s+"([^"]+)"/g)) {
       const spec = m[3];
       if (!(spec in SHARED) || m[1]) continue;
       const clause = m[2];
-      if (/\*|^\w/.test(clause.trim()) && !clause.trim().startsWith("{")) throw new Error(`chunks/${f}: import named exports from "${spec}" ({ a, b }), not a default or namespace`);
+      if (/\*|^\w/.test(clause.trim()) && !clause.trim().startsWith("{")) throw new Error(`${f}: import named exports from "${spec}" ({ a, b }), not a default or namespace`);
       for (const part of clause.replace(/[{}]/g, "").split(",")) {
         const name = part.trim().replace(/^type\s+/, "");
         if (!name || part.trim().startsWith("type ")) continue;
@@ -76,9 +102,9 @@ async function importedNames() {
   }
   return names;
 }
-const NAMES = await importedNames();
 
-const sharedRuntime = {
+/** Maps the shared modules to the main bundle's instances, exporting exactly `NAMES` (sorted, so the output is stable). */
+const sharedRuntime = (NAMES) => ({
   name: "iris-shared-runtime",
   setup(b) {
     const filter = new RegExp(`^(${Object.keys(SHARED).map((s) => s.replace(/[/.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})$`);
@@ -100,22 +126,18 @@ const sharedRuntime = {
       const slot = SHARED[args.path];
       const lines = [`import { shared } from "iris-shared-host";`];
       if (CALL_THROUGH.has(slot)) {
-        for (const n of NAMES[args.path]) lines.push(`export function ${n}(...a) { return shared(${JSON.stringify(slot)})[${JSON.stringify(n)}](...a); }`);
+        for (const n of [...NAMES[args.path]].sort()) lines.push(`export function ${n}(...a) { return shared(${JSON.stringify(slot)})[${JSON.stringify(n)}](...a); }`);
       } else {
         lines.push(`const s = shared(${JSON.stringify(slot)});`);
-        for (const n of NAMES[args.path]) lines.push(`export const ${n} = s[${JSON.stringify(n)}];`);
+        for (const n of [...NAMES[args.path]].sort()) lines.push(`export const ${n} = s[${JSON.stringify(n)}];`);
       }
       return { loader: "js", contents: lines.join("\n") };
     });
   },
-};
+});
 
-await rm(outdir, { recursive: true, force: true });
-await mkdir(outdir, { recursive: true });
-const result = await build({
+const OPTIONS = {
   absWorkingDir: root,
-  entryPoints: ENTRIES,
-  outdir,
   bundle: true,
   format: "esm",
   platform: "browser",
@@ -124,30 +146,49 @@ const result = await build({
   legalComments: "none",
   jsx: "automatic",
   define: { "process.env.NODE_ENV": '"production"' },
-  entryNames: "[name]-[hash]",
-  metafile: true,
   logLevel: "warning",
-  plugins: [virtualRuntime, sharedRuntime],
-});
-for (const input of Object.keys(result.metafile.inputs)) {
-  if (FORBIDDEN.some((re) => re.test(input))) throw new Error(`a chunk bundled ${input}; map it through the shared runtime instead`);
+};
+
+// Pass one finds each entry's own source files, so its shim exports only what that entry imports.
+const probe = await build({ ...OPTIONS, entryPoints: ENTRIES, outdir, write: false, minify: false, metafile: true, external: Object.keys(SHARED), plugins: [virtualRuntime] });
+const inputsOf = {};
+for (const meta of Object.values(probe.metafile.outputs)) {
+  const name = meta.entryPoint && Object.entries(ENTRIES).find(([, src]) => meta.entryPoint === src)?.[0];
+  if (name) inputsOf[name] = Object.keys(meta.inputs);
 }
+
+await rm(outdir, { recursive: true, force: true });
+await mkdir(outdir, { recursive: true });
 const manifest = { files: {}, entries: {}, styles: {}, samples: {} };
 const kb = (n) => `${(n / 1024).toFixed(1)} KB`;
-for (const [out, meta] of Object.entries(result.metafile.outputs)) {
-  const file = basename(out);
-  const bytes = await readFile(join(root, out));
-  const br = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } });
-  const gz = gzipSync(bytes, { level: 9 });
-  await writeFile(join(outdir, `${file}.br`), br);
-  await writeFile(join(outdir, `${file}.gz`), gz);
-  manifest.files[file] = bytes.length;
-  console.log(`${file.padEnd(28)} ${kb(bytes.length).padStart(10)}  gz ${kb(gz.length).padStart(9)}  br ${kb(br.length).padStart(9)}`);
-  if (meta.entryPoint) {
-    const name = Object.entries(ENTRIES).find(([, src]) => meta.entryPoint.endsWith(src.replace(/^\.\//, "")))?.[0];
-    if (name) manifest.entries[name] = file;
+const built = await Promise.all(
+  Object.entries(ENTRIES).map(async ([name, src]) => {
+    const result = await build({
+      ...OPTIONS,
+      entryPoints: { [name]: src },
+      outdir,
+      splitting: true,
+      entryNames: "[name]-[hash]",
+      chunkNames: `${name}-[name]-[hash]`,
+      metafile: true,
+      plugins: [virtualRuntime, sharedRuntime(await importedNames(inputsOf[name] ?? []))],
+    });
+    return [name, result.metafile];
+  }),
+);
+for (const [name, metafile] of built) {
+  for (const input of Object.keys(metafile.inputs)) {
+    if (FORBIDDEN.some((re) => re.test(input))) throw new Error(`chunk ${name} bundled ${input}; map it through the shared runtime instead`);
+  }
+  for (const [out, meta] of Object.entries(metafile.outputs)) {
+    const file = basename(out);
+    manifest.files[file] = meta.bytes;
+    // A dynamic import is an entry point too (Scene's glTF loader); only the entry's own source names it.
+    if (meta.entryPoint === ENTRIES[name]) manifest.entries[name] = file;
   }
 }
+for (const [file, bytes] of Object.entries(manifest.files).sort()) console.log(`${file.padEnd(36)} ${kb(bytes).padStart(10)}`);
+
 // KaTeX's stylesheet and its woff2 fonts, hashed so they can be cached forever.
 // Every selector in it starts with .katex, so it can't touch the host's styles.
 {
@@ -166,7 +207,8 @@ for (const [out, meta] of Object.entries(result.metafile.outputs)) {
     css = css.replaceAll(`url(${font}.woff2)`, `url(${file})`);
   }
   const file = `katex-${hash(Buffer.from(css))}.css`;
-  await writeCompressed(file, Buffer.from(css));
+  await writeFile(join(outdir, file), css);
+  manifest.files[file] = Buffer.byteLength(css);
   manifest.styles.katex = file;
 }
 
@@ -186,12 +228,8 @@ function hash(bytes) {
   return createHash("sha256").update(bytes).digest("base64url").replace(/[-_]/g, "").slice(0, 8).toUpperCase();
 }
 
-async function writeCompressed(file, bytes) {
-  await writeFile(join(outdir, file), bytes);
-  await writeFile(join(outdir, `${file}.br`), brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }));
-  await writeFile(join(outdir, `${file}.gz`), gzipSync(bytes, { level: 9 }));
-  manifest.files[file] = bytes.length;
-}
-
+// Stable order, so a rebuild that changes nothing leaves the manifest alone.
+manifest.files = Object.fromEntries(Object.entries(manifest.files).sort(([a], [b]) => a.localeCompare(b)));
+manifest.entries = Object.fromEntries(Object.entries(manifest.entries).sort(([a], [b]) => a.localeCompare(b)));
 await writeFile(join(outdir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log({ ...manifest, frameRuntime: runtime.length });

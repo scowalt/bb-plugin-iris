@@ -39,12 +39,20 @@ import {
   WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { type SceneObject, type SceneOverride, type ThemeColors, normalizeScene, readOverrides, themeColor } from "../core/graphics";
 import { isFnValue, isPendingValue } from "../core/evaluate";
 import type { RpcContract } from "../shared/rpc";
 import type { ViewProps } from "../ui/render";
 import { GlFrame, OVERLAY_BTN } from "./gl-frame";
+
+// The glTF loader is its own file (scripts/build-chunks.mjs splits dynamic imports), fetched only
+// when a scene has a model, so scenes of plain shapes never download it.
+let gltfLoader: Promise<typeof import("three/examples/jsm/loaders/GLTFLoader.js")> | null = null;
+const loadGltf = () => {
+  gltfLoader ??= import("three/examples/jsm/loaders/GLTFLoader.js");
+  gltfLoader.catch(() => (gltfLoader = null));
+  return gltfLoader;
+};
 
 export interface SceneApi {
   snapshot(): string | null;
@@ -408,31 +416,36 @@ export function SceneCanvas(props: SceneCanvasProps) {
         if (model?.status !== "ok") return;
         const holder = new Group();
         place(holder, o);
-        new GLTFLoader(sealedManager()).parse(
-          model.data,
-          "",
-          (gltf) => {
-            const g = gltf.scene;
-            // glTF may omit normals (flat shading is implied); three needs them to light the mesh.
-            g.traverse((n) => {
-              const geo = (n as Mesh).geometry;
-              if (geo && !geo.getAttribute("normal")) geo.computeVertexNormals();
-            });
-            // Fit the model into a cube of size[0] so any export lands at a sensible scale.
-            const box = new Box3().setFromObject(g);
-            const size = box.getSize(new Vector3());
-            const fit = o.size[0] / Math.max(1e-6, size.x, size.y, size.z);
-            g.scale.setScalar(fit);
-            const center = box.getCenter(new Vector3()).multiplyScalar(fit);
-            g.position.set(-center.x, -box.min.y * fit, -center.z);
-            holder.add(g);
-            if (o.color !== null) setMaterial(g, (m) => m.color.copy(color));
-            w.fitted = false;
-            fitCamera(w, live.current.camera);
-            w.invalidate();
-          },
-          (err) => live.current.onError(`${o.src}: ${err instanceof Error ? err.message : String(err)}. Use a .glb, or a .gltf with its buffers embedded`),
-        );
+        const failed = (err: unknown) => live.current.onError(`${o.src}: ${err instanceof Error ? err.message : String(err)}. Use a .glb, or a .gltf with its buffers embedded`);
+        loadGltf().then(({ GLTFLoader }) => {
+          // The objects were rebuilt while the loader downloaded: this holder is gone.
+          if (holder.parent !== w.root) return;
+          new GLTFLoader(sealedManager()).parse(
+            model.data,
+            "",
+            (gltf) => {
+              const g = gltf.scene;
+              // glTF may omit normals (flat shading is implied); three needs them to light the mesh.
+              g.traverse((n) => {
+                const geo = (n as Mesh).geometry;
+                if (geo && !geo.getAttribute("normal")) geo.computeVertexNormals();
+              });
+              // Fit the model into a cube of size[0] so any export lands at a sensible scale.
+              const box = new Box3().setFromObject(g);
+              const size = box.getSize(new Vector3());
+              const fit = o.size[0] / Math.max(1e-6, size.x, size.y, size.z);
+              g.scale.setScalar(fit);
+              const center = box.getCenter(new Vector3()).multiplyScalar(fit);
+              g.position.set(-center.x, -box.min.y * fit, -center.z);
+              holder.add(g);
+              if (o.color !== null) setMaterial(g, (m) => m.color.copy(color));
+              w.fitted = false;
+              fitCamera(w, live.current.camera);
+              w.invalidate();
+            },
+            failed,
+          );
+        }, failed);
         obj = holder;
       } else {
         const mat = new MeshStandardMaterial({ color, roughness: 0.48, metalness: 0.08, transparent: o.opacity < 1, opacity: o.opacity, wireframe: o.wireframe });
