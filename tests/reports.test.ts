@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { normalizeBench, normalizeCoverage, normalizeFindings, normalizeTests } from "../core/reports";
 import { delimited, parseDataFile } from "../core/data";
-import { mainInstructions, CODE_WORK_INSTRUCTIONS, docsFor, indexSections, referenceSections, SECTION_LIMIT } from "../core/prompt";
+import { mainInstructions, ASK_INSTRUCTIONS, CODE_WORK_INSTRUCTIONS, docsFor, indexSections, referenceSections, SECTION_LIMIT } from "../core/prompt";
 import { CATALOG } from "../core/catalog";
 
 describe("reports", () => {
@@ -50,7 +50,9 @@ describe("data files", () => {
 describe("prompt", () => {
   it("keeps every section under bb's 4,096-character cap", () => {
     expect(mainInstructions("eager").length).toBeLessThanOrEqual(SECTION_LIMIT);
+    expect(mainInstructions("balanced").length).toBeLessThanOrEqual(SECTION_LIMIT);
     expect(CODE_WORK_INSTRUCTIONS.length).toBeLessThanOrEqual(SECTION_LIMIT);
+    expect(ASK_INSTRUCTIONS.length).toBeLessThanOrEqual(SECTION_LIMIT);
     for (const s of referenceSections()) expect(s.text.length, s.tool).toBeLessThanOrEqual(SECTION_LIMIT);
   });
   it("documents every component", () => {
@@ -66,9 +68,21 @@ describe("prompt", () => {
       for (const [n, p] of Object.entries(c.props)) if (p.required) expect(all, `${c.name}.${n}`).toContain(`${n}*`);
     }
   });
+  it("leaves the main instructions room under the cap", () => {
+    // New rules go in only by tightening others: a section near the cap truncates silently in bb.
+    expect(mainInstructions("eager").length).toBeLessThanOrEqual(3_800);
+  });
+  it("splits the component index evenly between its two carriers", () => {
+    const [a, b] = indexSections().map((s) => s.text.length);
+    expect(Math.abs(a - b)).toBeLessThan(800);
+    // Families stay in catalog order across the split.
+    const groups = indexSections().flatMap((s) => s.groups);
+    expect(new Set(groups).size).toBe(groups.length);
+  });
   it("keeps what every session pays for small", () => {
-    // About 3k tokens: the rules, the index and the code-work section. Details load on demand.
-    const always = [mainInstructions("eager"), ...indexSections().map((s) => s.text), CODE_WORK_INSTRUCTIONS].join("\n");
+    // Under 4k tokens: the rules, the index, the code-work section and iris_ask's text, all of
+    // which bb sends with every session that has Iris. Details load on demand.
+    const always = [mainInstructions("eager"), ...indexSections().map((s) => s.text), CODE_WORK_INSTRUCTIONS, ASK_INSTRUCTIONS].join("\n");
     // The marketplace listing promises under 4,000 tokens; 13,000 characters keeps that true.
     expect(always.length).toBeLessThan(13_000);
   });

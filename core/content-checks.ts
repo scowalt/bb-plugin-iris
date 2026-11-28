@@ -18,10 +18,37 @@ import { readGeo } from "./geo";
 import { normalizeKanban } from "./kanban";
 import { normalizeBudget } from "./budget";
 import { forecast } from "./forecast";
+import { normalizeSheet } from "./sheet";
+import { parseProfile } from "./flame";
+import { schemaDiff } from "./schemadiff";
+import { parseSchema } from "./schema";
+import { normalizePlan } from "./queryplan";
+import { normalizeExchange, normalizeWaterfall } from "./http";
+import { evalReport } from "./evalreport";
+import { normalizeTrace } from "./trace";
+import { bisectState } from "./bisect";
+import { blastRadius } from "./blast";
+import { testHistory } from "./testhistory";
+import { normalizeDecisions } from "./decisions";
+import { readTheme } from "./themepreview";
+import { readContext } from "./context";
+import { normalizePairs } from "./compare";
+import { normalizeChapters, normalizeNotes, normalizeTranscript } from "./players";
 
-type ContentCheck = (props: Record<string, unknown>) => string[];
+/** props are the evaluated props; text is what is written between a raw, text or markdown component's tags. */
+type ContentCheck = (props: Record<string, unknown>, text?: string) => string[];
 
 const when = (key: string, fn: (v: unknown) => string[]): ContentCheck => (props) => (props[key] === undefined || isPendingValue(props[key]) ? [] : fn(props[key]));
+
+/** Some of these props given and none of them still loading: the data is all there to check. */
+const ready = (props: Record<string, unknown>, keys: string[]) => keys.some((k) => props[k] !== undefined) && !keys.some((k) => isPendingValue(props[k]) || (Array.isArray(props[k]) && (props[k] as unknown[]).some(isPendingValue)));
+
+/**
+ * What a view says when it shows only part of the data (the first 2,000 rows, the busiest
+ * thread): worth a warning, never an error.
+ */
+const NOTICE = /^(showing |shows the first |stopped after |the trace has |stacks deeper than |frames thinner than |spans nested deeper than |bb has no context reading|only skipped commits)/;
+export const isNotice = (problem: string): boolean => NOTICE.test(problem);
 
 export const CONTENT_CHECKS: Record<string, ContentCheck> = {
   Quiz: when("questions", (v) => normalizeQuiz(v).problems),
@@ -64,4 +91,27 @@ export const CONTENT_CHECKS: Record<string, ContentCheck> = {
   Board: (props) => (isPendingValue(props.items) ? [] : normalizeKanban(props.items, isPendingValue(props.columns) ? undefined : props.columns).problems),
   Budget: (props) => (props.file !== undefined || [props.lines, props.points, props.by].some(isPendingValue) ? [] : normalizeBudget(props.lines, props).problems),
   Forecast: (props) => ([props.points, props.dates].some(isPendingValue) ? [] : forecast(props).problems),
+  Sheet: (props) => (props.rows === undefined || isPendingValue(props.rows) || isPendingValue(props.columns) ? [] : normalizeSheet(props.rows, props.columns).problems),
+  Flamegraph: (props) => (props.profile === undefined || isPendingValue(props.profile) ? [] : parseProfile(props.profile, props.unit).problems),
+  SchemaDiff: (props, text) => {
+    const sql = typeof props.sql === "string" ? props.sql : text?.trim() ? text : undefined;
+    if ([props.sql, props.before, props.after].some(isPendingValue) || (sql === undefined && props.before === undefined && props.after === undefined)) return [];
+    return schemaDiff({ sql, before: props.before, after: props.after }).problems;
+  },
+  ErDiagram: (props) => (ready(props, ["schema", "tables", "relations"]) ? parseSchema({ schema: props.schema, format: props.format === "auto" ? undefined : props.format, tables: props.tables, relations: props.relations }).problems : []),
+  QueryPlan: when("plan", (v) => normalizePlan(v).problems),
+  HttpExchange: (props) => (ready(props, ["request", "response", "entry"]) ? normalizeExchange({ request: props.request, response: props.response, entry: props.entry, ms: props.ms }).problems : []),
+  Waterfall: when("har", (v) => normalizeWaterfall(v).problems),
+  EvalReport: (props) => (ready(props, ["runs", "baseline"]) && props.runs !== undefined ? evalReport(props.runs, props.baseline, props.tolerance).problems : []),
+  AgentTrace: when("spans", (v) => normalizeTrace(v).problems),
+  Bisect: (props) => (ready(props, ["commits", "log"]) ? bisectState({ commits: props.commits, log: props.log, current: props.current }).problems : []),
+  BlastRadius: (props) => (ready(props, ["changed", "imports", "tests"]) ? blastRadius({ changed: props.changed, imports: props.imports, tests: props.tests, depth: props.depth }).problems : []),
+  TestHistory: (props) => (ready(props, ["runs"]) ? testHistory(props.runs, props.labels).problems : []),
+  DecisionLog: when("items", (v) => normalizeDecisions(v).problems),
+  ThemePreview: when("vars", (v) => readTheme(v).problems),
+  ContextMeter: when("thread", (v) => readContext(v).problems),
+  CompareGrid: when("pairs", (v) => normalizePairs(v).problems),
+  VideoPlayer: (props) => [...when("chapters", (v) => normalizeChapters(v).problems)(props), ...when("notes", (v) => normalizeNotes(v).problems)(props)],
+  AudioPlayer: when("transcript", (v) => normalizeTranscript(v).problems),
+  VideoCompare: when("notes", (v) => normalizeNotes(v).problems),
 };

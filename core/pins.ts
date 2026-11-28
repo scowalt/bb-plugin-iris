@@ -43,7 +43,37 @@ const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /** A card's title from its first <Card title="...">, else a fallback. */
 export function cardTitle(source: string, fallback = "Iris card"): string {
-  return /<Card\b[^>]*?\btitle="([^"]{1,120})"/.exec(source)?.[1] ?? fallback;
+  return firstCardTitle(source) ?? fallback;
+}
+
+const TITLE_ATTR = /\btitle="/g;
+
+/**
+ * The title="..." of the first <Card> tag that has one (up to 120 characters, which may include a
+ * ">"), or null. One pass over the text: each <Card tag is read up to its first ">" once, so a
+ * block full of unclosed <Card tags costs linear time, never quadratic.
+ */
+export function firstCardTitle(source: string): string | null {
+  let at = 0;
+  for (;;) {
+    const open = source.indexOf("<Card", at);
+    if (open < 0) return null;
+    const next = open + 5;
+    if (/\w/.test(source[next] ?? "")) {
+      at = next;
+      continue;
+    }
+    const close = source.indexOf(">", next);
+    const end = close < 0 ? source.length : close;
+    TITLE_ATTR.lastIndex = next;
+    for (let m = TITLE_ATTR.exec(source); m && m.index < end; m = TITLE_ATTR.exec(source)) {
+      const from = m.index + 7;
+      const quote = source.indexOf('"', from);
+      if (quote > from && quote - from <= 120) return source.slice(from, quote);
+    }
+    if (close < 0) return null;
+    at = close + 1;
+  }
 }
 
 /** An id from a title: lowercase words joined by dashes, or a short hash of the content. */
