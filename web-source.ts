@@ -74,7 +74,10 @@ export class WebError extends Error {
   }
 }
 
-class Gate {
+/** How many requests may wait for one host before new ones are turned away. */
+export const MAX_QUEUED = 64;
+
+export class Gate {
   private running = 0;
   private last = 0;
   private queue: (() => void)[] = [];
@@ -83,12 +86,18 @@ class Gate {
     private rule: { concurrent: number; gapMs: number; perHour: number },
     private now: () => number,
   ) {}
+  /** Requests running now and waiting, for tests. */
+  get load(): { running: number; queued: number } {
+    return { running: this.running, queued: this.queue.length };
+  }
   async run<T>(job: () => Promise<T>): Promise<T> {
     const t = this.now();
-    this.window = this.window.filter((x) => t - x < 3_600_000);
+    while (this.window.length && t - this.window[0] >= 3_600_000) this.window.shift();
     if (this.window.length >= this.rule.perHour) throw new WebError("Iris has made its hourly share of requests to this service; try again later", "busy");
+    if (this.running >= this.rule.concurrent && this.queue.length >= MAX_QUEUED) throw new WebError("Iris has too many requests waiting for this service; try again in a moment", "busy");
     this.window.push(t);
-    if (this.running >= this.rule.concurrent) await new Promise<void>((resolve) => this.queue.push(resolve));
+    // A woken waiter checks again: another caller may have taken the free slot first.
+    while (this.running >= this.rule.concurrent) await new Promise<void>((resolve) => this.queue.push(resolve));
     this.running++;
     try {
       const wait = this.last + this.rule.gapMs - this.now();
@@ -129,9 +138,11 @@ export function createWebSource(opts: WebSourceOptions) {
     "INSERT OR REPLACE INTO web_cache (key, kind, body, meta, bytes, fetched_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
   );
   const total = db.prepare<[], { n: number | null }>("SELECT SUM(bytes) AS n FROM web_cache");
+  const sizeOf = db.prepare<[string], { bytes: number }>("SELECT bytes FROM web_cache WHERE key = ?");
   const oldest = db.prepare<[], { key: string; bytes: number }>("SELECT key, bytes FROM web_cache ORDER BY used_at ASC LIMIT 200");
   const drop = db.prepare<[string]>("DELETE FROM web_cache WHERE key = ?");
-  let writes = 0;
+  /** The cache's size, summed once and then kept as rows come and go, so a write never scans the table. */
+  let size: number | null = null;
 
   function cached(key: string, ttl: (row: Row) => number): Row | null {
     const row = getRow.get(key);
@@ -145,25 +156,28 @@ export function createWebSource(opts: WebSourceOptions) {
   function store(key: string, kind: string, body: Buffer | null, meta: unknown) {
     const m = meta === undefined ? null : JSON.stringify(meta);
     const bytes = (body?.length ?? 0) + (m?.length ?? 0) + key.length;
+    size ??= total.get()?.n ?? 0;
+    // A row stored again replaces the old one: only the difference counts.
+    size += bytes - (sizeOf.get(key)?.bytes ?? 0);
     putRow.run(key, kind, body, m, bytes, now(), now());
-    if (++writes % 50 === 0) prune();
+    if (size > CACHE_LIMIT) prune();
   }
 
   /** Keeps the cache under its limit by dropping what was used longest ago. */
   function prune() {
-    let size = total.get()?.n ?? 0;
-    if (size <= CACHE_LIMIT) return;
+    let left = total.get()?.n ?? 0;
     db.transaction(() => {
-      while (size > CACHE_TARGET) {
+      while (left > CACHE_TARGET) {
         const rows = oldest.all();
         if (!rows.length) break;
         for (const r of rows) {
           drop.run(r.key);
-          size -= r.bytes;
-          if (size <= CACHE_TARGET) break;
+          left -= r.bytes;
+          if (left <= CACHE_TARGET) break;
         }
       }
     })();
+    size = left;
   }
 
   function once<T>(key: string, job: () => Promise<T>): Promise<T> {
@@ -185,7 +199,7 @@ export function createWebSource(opts: WebSourceOptions) {
       let res: Response;
       try {
         res = await doFetch(url, { headers: { "user-agent": USER_AGENT, accept: accept.join(", ") }, redirect: "manual", signal });
-      } catch (cause) {
+      } catch {
         throw new WebError(signal.aborted ? `${host} did not answer in time` : `${host} could not be reached`);
       }
       if (res.status >= 300 && res.status < 400) throw new WebError(`${host} redirected; Iris does not follow redirects`);
@@ -195,8 +209,14 @@ export function createWebSource(opts: WebSourceOptions) {
       if (!accept.includes(type)) throw new WebError(`${host} sent ${type || "an unknown type"}`);
       const declared = Number(res.headers.get("content-length"));
       if (Number.isFinite(declared) && declared > maxBytes) throw new WebError(`${host} sent more than ${Math.round(maxBytes / 1024)} KB`);
-      const body = await readCapped(res, maxBytes, host);
-      return { body, type };
+      // The body streams under the same timeout: a host that stalls mid-answer is a WebError too.
+      try {
+        const body = await readCapped(res, maxBytes, host);
+        return { body, type };
+      } catch (cause) {
+        if (cause instanceof WebError) throw cause;
+        throw new WebError(signal.aborted ? `${host} did not answer in time` : `${host} stopped mid-answer`);
+      }
     });
   }
 

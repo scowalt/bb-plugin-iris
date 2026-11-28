@@ -6,6 +6,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { parseBbSource } from "./core/bb-data";
 import type { ProjectSource } from "./project-source";
+import { TtlCache } from "./server/cache";
 
 type Answer = { ok: true; value: unknown } | { ok: false; error: string };
 
@@ -18,10 +19,20 @@ const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === "ob
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Sources about the whole bb, not one thread: every card shares one answer. */
+const GLOBAL = new Set(["usage", "machines", "plugins"]);
+/** A query switch: present and not 0, false, no or off (?usage=0 is off). */
+export const flag = (v: string | undefined): boolean => v !== undefined && !/^(0|false|no|off)$/i.test(v.trim());
+/** Bytes of terminal output a ?output= query asks for: none when off, 4 KB for a bare switch, 256 B to 16 KB otherwise. */
+export function outputBytes(v: string | undefined): number {
+  if (!flag(v)) return 0;
+  const n = Number(v);
+  return Math.min(16_384, Math.max(256, Number.isFinite(n) && n > 1 ? n : 4096));
+}
 
 export function createBbSource(bb: BbPluginApi, project: ProjectSource) {
   const sdk = bb.sdk;
-  const cache = new Map<string, { at: number; answer: Promise<Answer> }>();
+  const cache = new TtlCache<Answer>(500);
 
   async function contextOf(threadId: string) {
     try {
@@ -98,7 +109,7 @@ export function createBbSource(bb: BbPluginApi, project: ProjectSource) {
       updatedAt: num(r.updatedAt),
       branch: str(r.environmentBranchName),
     }));
-    if (query.usage) {
+    if (flag(query.usage)) {
       const withUsage = await Promise.all(out.slice(0, MAX_USAGE_THREADS).map(async (row) => ({ ...row, ...(row.id ? await contextOf(row.id) : {}) })));
       return { ok: true, value: [...withUsage, ...out.slice(MAX_USAGE_THREADS)] };
     }
@@ -147,11 +158,12 @@ export function createBbSource(bb: BbPluginApi, project: ProjectSource) {
     const env = str(own.environmentId);
     if (env) scopes.push({ kind: "environment", environmentId: env });
     const seen = new Map<string, Record<string, unknown>>();
-    for (const scope of scopes) {
-      const r = asRecord(await sdk.terminals.list({ scope } as never).catch(() => null));
+    // Both scopes at once; the thread's own terminals first when they overlap.
+    const lists = await Promise.all(scopes.map((scope) => sdk.terminals.list({ scope } as never).catch(() => null)));
+    for (const r of lists.map(asRecord)) {
       for (const s of (Array.isArray(r.sessions) ? r.sessions : []).map(asRecord)) if (str(s.id) && !seen.has(String(s.id))) seen.set(String(s.id), s);
     }
-    const bytes = query.output ? Math.min(16_384, Math.max(256, Number(query.output) > 1 ? Number(query.output) : 4096)) : 0;
+    const bytes = outputBytes(query.output);
     const rows = await Promise.all(
       [...seen.values()].slice(0, 20).map(async (s) => {
         const row: Record<string, unknown> = { id: str(s.id), title: str(s.title) ?? "", status: str(s.status) ?? "unknown", exitCode: num(s.exitCode), cwd: str(s.initialCwd), createdAt: num(s.createdAt) };
@@ -174,7 +186,8 @@ export function createBbSource(bb: BbPluginApi, project: ProjectSource) {
       return { ok: true, value: { branch: r.branch, base: r.base, ahead: r.ahead, behind: r.behind, commits: r.commits.map((c) => ({ sha: c.shortSha, subject: c.subject, author: c.author, at: c.authoredAt })) } };
     }
     if (name === "pr") {
-      const r = await project.pullRequest(threadId);
+      // bb:pr never shows the branch: skip reading the checkout for it.
+      const r = await project.pullRequest(threadId, { branch: false });
       if (!r.ok) return { ok: false, error: r.error };
       const pr = (r as unknown as { pullRequest: Record<string, unknown> | null }).pullRequest;
       if (!pr) return { ok: true, value: null };
@@ -195,7 +208,7 @@ export function createBbSource(bb: BbPluginApi, project: ProjectSource) {
     const parsed = parseBbSource(spec);
     if (!parsed.ok) return parsed;
     const { name, query } = parsed;
-    const needsThread = !["usage", "machines", "plugins"].includes(name);
+    const needsThread = !GLOBAL.has(name);
     if (needsThread && !threadId) return { ok: false, error: `bb:${name} reads the card's thread, so it shows only inside a thread` };
     try {
       if (name === "thread") return await thread(threadId as string);
@@ -211,16 +224,16 @@ export function createBbSource(bb: BbPluginApi, project: ProjectSource) {
   }
 
   return {
+    /**
+     * The answer for a card, shared for a moment: global sources by spec alone, thread sources per
+     * thread. An error is never served again (the next read asks bb), and a spec that doesn't parse
+     * isn't stored at all.
+     */
     read(threadId: string | null, spec: string): Promise<Answer> {
-      const key = `${threadId ?? ""}\0${spec}`;
       const parsed = parseBbSource(spec);
-      const ttl = parsed.ok ? (CACHE_MS[parsed.name] ?? 3000) : 0;
-      const hit = cache.get(key);
-      if (hit && Date.now() - hit.at < ttl) return hit.answer;
-      const p = answer(threadId, spec);
-      cache.set(key, { at: Date.now(), answer: p });
-      if (cache.size > 500) cache.delete(cache.keys().next().value as string);
-      return p;
+      if (!parsed.ok) return Promise.resolve(parsed);
+      const key = GLOBAL.has(parsed.name) ? `\0${spec}` : `${threadId ?? ""}\0${spec}`;
+      return cache.get(key, CACHE_MS[parsed.name] ?? 3000, () => answer(threadId, spec), (a) => a.ok);
     },
   };
 }
