@@ -59,18 +59,34 @@ describe("frame click gate, with the bridge's click reports", () => {
     expect(g.check(live(f))).toBe("no-click");
   });
 
-  it("needs focus, an activation and the API", () => {
+  it("takes a click back when the person then clicks in bb", () => {
+    const { g, wait } = gate();
+    const f = {};
+    g.reporting(f);
+    g.frameInput(f);
+    wait(200);
+    g.hostGesture();
+    expect(g.check(live(f))).toBe("no-click");
+  });
+
+  it("trusts the report over focus and activation, which reach the parent later", () => {
     const { g } = gate();
     const f = {};
     g.reporting(f);
     g.frameInput(f);
-    expect(g.check({ active: true, focused: false, frame: f })).toBe("no-click");
-    expect(g.check({ active: false, focused: true, frame: f })).toBe("no-click");
-    expect(g.check({ active: null, focused: true, frame: f })).toBe("unsupported");
+    expect(g.check({ active: false, focused: false, frame: f })).toBe("ok");
   });
 });
 
 describe("frame click gate, without a port (fallback)", () => {
+  it("needs focus, an activation and the API", () => {
+    const { g } = gate();
+    const f = {};
+    expect(g.check({ active: true, focused: false, frame: f })).toBe("no-click");
+    expect(g.check({ active: false, focused: true, frame: f })).toBe("no-click");
+    expect(g.check({ active: null, focused: true, frame: f })).toBe("unsupported");
+  });
+
   it("refuses an activation input in bb could have given, then rate-limits", () => {
     const { g, wait } = gate();
     const f = {};

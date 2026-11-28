@@ -118,7 +118,10 @@ function loadReact(): Promise<ReactChunk> {
   ]).then(([c, r]) => ({ compileApp: c.compileApp, runtime: r.runtime, css: r.css }));
 }
 
-type Prepared = { doc: string } | { problems: AppProblem[] } | null;
+type Prepared = { doc: string; nonce: string } | { problems: AppProblem[] } | null;
+
+/** A fresh value per page, so only that page's bridge can hand over its port. */
+const newNonce = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Math.random()}${performance.now()}`);
 
 export function AppFrame({ source, streaming, threadId, stateKey, submit, kind = "html" }: { source: string; streaming: boolean; threadId: string | null; stateKey: string | null; submit?: (v: unknown) => void; kind?: AppKind }) {
   const palette = usePalette();
@@ -173,17 +176,19 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
     if (streaming || !storage) return null;
     const el = host.current ?? document.body;
     const theme = themeCss(el, palette);
-    if (kind === "html") return { doc: buildHtmlDoc(source, theme, storage) };
+    const nonce = newNonce();
+    if (kind === "html") return { doc: buildHtmlDoc(source, theme, storage, nonce), nonce };
     if (!chunk) return null;
     if (chunk instanceof Error) return { problems: [{ message: `The React runtime didn't load: ${chunk.message}` }] };
     const compiled = chunk.compileApp(source);
     if (!compiled.ok) return { problems: compiled.problems };
-    return { doc: buildReactDoc(chunk.runtime, compiled.code, theme, storage, chunk.css) };
+    return { doc: buildReactDoc(chunk.runtime, compiled.code, theme, storage, chunk.css, nonce), nonce };
     // The theme is pushed live below; rebuilding the page would reset it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source, streaming, storage === null, kind, chunk]);
 
   const doc = prepared && "doc" in prepared ? prepared.doc : null;
+  const nonce = prepared && "doc" in prepared ? prepared.nonce : null;
   const shown = prepared && "problems" in prepared ? prepared.problems : errors;
 
   useEffect(() => setErrors([]), [doc]);
@@ -221,7 +226,8 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
   // The bridge's first message hands over its private port: its trusted click reports, and the
   // requests iris.* makes, travel there in order. Listening starts in the same commit that puts the
   // page in the frame, before any of its script can run, and only a page's very first message may
-  // carry the port, so a page can't slip in a port of its own.
+  // carry the port, and only with this page's nonce, so neither the page nor the one it replaced
+  // can slip in a port of its own.
   const handleRef = useRef<((m: PageMessage, from: Window | null) => void) | null>(null);
   useLayoutEffect(() => {
     const el = frame.current;
@@ -232,7 +238,7 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
       if (e.source !== el.contentWindow || !e.data || e.data.__iris !== true) return;
       const isFirst = first;
       first = false;
-      if (!isFirst || e.data.type !== "port" || !e.ports[0]) return;
+      if (!isFirst || e.data.type !== "port" || e.data.data !== nonce || !e.ports[0]) return;
       port = e.ports[0];
       clicks.reporting(el);
       port.onmessage = (ev: MessageEvent) => {
@@ -248,7 +254,7 @@ export function AppFrame({ source, streaming, threadId, stateKey, submit, kind =
       port?.close();
       clicks.forget(el);
     };
-  }, [doc]);
+  }, [doc, nonce]);
 
   useEffect(() => {
     let saveTimer: ReturnType<typeof setTimeout> | undefined;

@@ -4,16 +4,19 @@
 // The browser gives the parent no event for a click inside a frame, so the
 // frame's bridge reports one: it runs before any of the page's code, hands the
 // parent a private MessagePort, and sends a note over it on every trusted
-// pointerdown or key press (isTrusted can't be forged, and the page never gets
-// the port). Then:
-// - a request needs the frame focused, a live user activation, and an unused
-//   click report from that same frame within an activation's lifetime;
+// click (isTrusted can't be forged, and the page never gets the port; a click
+// from the keyboard counts only after a real click or Tab inside the frame).
+// Then:
+// - a request needs an unused click report from that same frame within an
+//   activation's lifetime, with no input in bb's own window since (focus and
+//   the window's activation aren't checked here: the frame runs in its own
+//   process, so the parent learns of them only after the report arrives);
 // - each click pays for one request, and every new click pays for one more, so
 //   a person can copy two rows in a row while a page can't fire a dozen
 //   requests off one click.
-// A frame without a port (one that reloaded itself, so its new port is refused)
-// falls back to the old inference: no input in bb's own window for as long as
-// an activation lives, and at most one request per 400 ms.
+// A frame whose port never arrived falls back to the old inference: no input in
+// bb's own window for as long as an activation lives, and at most one request
+// per 400 ms. A frame that reloaded itself keeps its dead port and is refused.
 // Pure state and a clock, so tests drive it directly; ui/app-frame.tsx wires it.
 
 export type Gate = "ok" | "unsupported" | "no-click" | "spent";
@@ -23,9 +26,9 @@ export const HOST_GESTURE_MS = 5500;
 const FALLBACK_GAP_MS = 400;
 
 export interface GateInput<F> {
-  /** navigator.userActivation.isActive, or null where the browser lacks the API. */
+  /** navigator.userActivation.isActive, or null where the browser lacks the API (fallback only). */
   active: boolean | null;
-  /** The frame asking is the focused element. */
+  /** The frame asking is the focused element (fallback only). */
   focused: boolean;
   frame: F;
 }
@@ -69,16 +72,17 @@ export class ClickGate<F extends object> {
 
   /** Checks a request and, when it may go, uses up the click behind it. */
   check({ active, focused, frame }: GateInput<F>): Gate {
-    if (active === null) return "unsupported";
-    if (!focused || !active) return "no-click";
     const t = this.now();
     const s = this.frames.get(frame);
     if (s) {
-      if (t - s.inputAt > HOST_GESTURE_MS) return "no-click";
+      // A click in bb after the one in the frame takes the frame's click back.
+      if (t - s.inputAt > HOST_GESTURE_MS || s.inputAt < this.lastHostGesture) return "no-click";
       if (s.used) return "spent";
       s.used = true;
       return "ok";
     }
+    if (active === null) return "unsupported";
+    if (!focused || !active) return "no-click";
     if (t - this.lastHostGesture < HOST_GESTURE_MS) return "no-click";
     if (t - this.lastFallback < FALLBACK_GAP_MS) return "spent";
     this.lastFallback = t;
