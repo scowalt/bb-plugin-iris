@@ -48,7 +48,7 @@ Or straight from this repository, following its release tags:
 bb plugin install "git:https://github.com/vburojevic/bb-plugin-iris.git@^1.0.0"
 ```
 
-That's it. New agent sessions learn Iris on their own, and the gallery appears in bb's sidebar under **Iris**. Sessions that were already running pick it up when they next start or resume. Iris adds about 3,600 tokens of instructions to each session it reaches: its rules and an index of every component. Prop details and examples load only when an agent asks for them.
+That's it. New agent sessions learn Iris on their own, and the gallery appears in bb's sidebar under **Iris**. Sessions that were already running pick it up when they next start or resume. Iris adds about 3,200 tokens of instructions to each session it reaches: its rules and an index of every component. Prop details and examples load only when an agent asks for them.
 
 > [!TIP]
 > Try every component in your browser first: the [playground](https://vburojevic.github.io/bb-plugin-iris/#/play) runs Iris's real renderer, with a live editor and links you can share.
@@ -101,7 +101,7 @@ That's it. New agent sessions learn Iris on their own, and the gallery appears i
 <td width="50%" valign="top">
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/icons/dark/gauge.svg"><img src="docs/icons/light/gauge.svg" width="32" height="32" alt=""></picture>
 
-**Measured.** Every release passes an [eval suite](#evals) that runs real chat moments through an agent and scores whether it showed the right card. It scores 94.5 of 100 today, over 35 cases run twice each.
+**Measured.** Every release passes an [eval suite](#evals) that runs real chat moments through an agent and scores whether it showed the right card. It scores 94.7 of 100 today, over 48 cases run twice each.
 </td>
 </tr>
 </table>
@@ -670,7 +670,7 @@ Iris reaches every top-level thread, whoever started it, and leaves threads that
 |---|---|---|
 | `stance` | `eager` shows anything that can be shown; `balanced` keeps short answers as prose | `eager` |
 | `rollout` | `everywhere` (every top-level thread), or `trial` for threads started with `bb iris try` only | `everywhere` |
-| `workers` | Teach threads that agents spawn under a top-level thread too (about 3,600 tokens of instructions per session) | `false` |
+| `workers` | Teach threads that agents spawn under a top-level thread too (about 3,200 tokens of instructions per session) | `false` |
 | `skipPlugins` | Plugin ids, comma-separated, whose own top-level threads skip Iris | empty |
 | `webLookups` | Maps, place search and photos through Iris's server (OpenStreetMap, Photon, Wikimedia Commons) | `true` |
 
@@ -681,7 +681,7 @@ Change one with `bb plugin config iris set <key> <value>`, then `bb plugin reloa
 ## Security
 
 - Expressions run in a tree-walking interpreter: no `eval`, no globals, no prototype access, and a step budget per evaluation. Only functions Iris registers can be called.
-- `load()`, `<Snippet>` and `<Image>` read only the thread's workspace and thread storage (and other threads' storage folders), through the plugin's server, up to 8 MB. Players, PDFs and fonts stream through a bb preview lease scoped to that same root, which bb checks on every request and which expires after an hour.
+- `load()`, `<Snippet>` and `<Image>` read only the thread's workspace, its thread storage, and sibling threads' storage folders in the same project, through the plugin's server, up to 8 MB, with symlinks resolved against the allowed root. Players, PDFs and fonts stream through a bb preview lease scoped to that same root, which bb checks on every request and which expires after an hour.
 - Cards make no network requests of their own. With `webLookups` on (the default), Iris's server looks up map places and tiles (OpenStreetMap, Photon) and photos (Wikimedia Commons) for `<Map>` and `<PhotoSearch>`, so the place names and search words written in those cards reach those services. Turn `webLookups` off to keep every card offline.
 - ```` ```iris-app ```` pages and ```` ```iris-react ```` apps run in a sandboxed iframe with an opaque origin and a no-network content policy injected before any of their markup. Sending a message never happens from the page alone: Iris shows the exact text in a bar outside the frame, and only a click on its Send button sends it. A picker answer goes back at once only right after a click inside the page; any other answer waits in that bar. Insert, copy and open a link act only right after a click inside the page.
 
@@ -690,7 +690,7 @@ Change one with `bb plugin config iris set <key> <value>`, then `bb plugin reloa
 
 ## Evals
 
-`npm run eval` runs 35 generic chat moments (status reports, mid-task progress updates, proof that something is done, PR and CI state, data to decide on, rich questions for the person, cards kept in view) through Claude Code headless with exactly the instructions and tools Iris gives agents in bb (`iris_docs`, `iris_examples`, `iris_check`, and stand-ins for `iris_ask` and `iris_pin` that log their calls, served by `evals/mcp-server.ts`). Each answer is scored on Iris being used (a block, a `::iris{file}` card, or a picker or pin), every card checking clean, a fitting component and tool, and no markdown tables, plus a 1 to 5 judgment of fit. Every case runs twice and scores the mean, so one unlucky answer moves the suite less. `npm run release:check` runs the tests, the type check, the site build and the eval gate, which fails when the score drops more than 3 points below `evals/baseline.json` and names the cases that fell most.
+`npm run eval` runs 48 generic chat moments (status reports, mid-task progress updates, proof that something is done, PR and CI state, data to decide on, rich questions for the person, cards kept in view, and small questions that need no card) through Claude Code headless with exactly the instructions and nine tools Iris gives agents in bb (served by `evals/mcp-server.ts` over each case's fixtures). Each answer is scored on Iris being used (a block, a `::iris{file}` card, or a picker or pin), every card checking clean, a fitting component and tool, and no markdown tables, plus a 1 to 5 judgment of fit. Every case runs twice and scores the mean, so one unlucky answer moves the suite less. `npm run release:check` runs the tests, the type check, the site build, the release drift check, the plugin build and the eval gate, which fails when the score drops more than 3 points below `evals/baseline.json` and names the cases that fell most.
 
 ## Develop
 
