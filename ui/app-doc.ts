@@ -30,7 +30,8 @@ const BRIDGE = (storage: Record<string, string>, kind: AppKind, nonce: string) =
   // has clicked or tabbed inside the frame since it got focus: a page that takes focus on its own
   // must not turn keys typed for bb into clicks. A touch that turns into a scroll makes no click.
   let handled = false;
-  addEventListener("blur", (e) => { if (e.target === window) handled = false; });
+  // blur does not bubble, so a non-capturing listener on window fires only when the frame itself loses focus.
+  addEventListener("blur", () => { handled = false; });
   addEventListener("keydown", (e) => { if (e.isTrusted && keyOf(e) === "Tab") handled = true; }, true);
   addEventListener("click", (e) => {
     if (!e.isTrusted) return;

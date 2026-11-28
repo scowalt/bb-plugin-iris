@@ -183,6 +183,7 @@
 }
 
 [data-iris-root] .iris-tools {
+  border-radius: 6px;
   box-shadow: 0 0 0 1px var(--border);
 }
 /* While a card draws itself to an image: no toolbar, no hover readouts, and the layout closes up around them. */

@@ -108,7 +108,7 @@ export function checkWithFiles(source: string, files: Record<string, string>, sa
 }
 
 /** A TSX module (an iris-react app) rather than Iris markup, as bb tells them apart. */
-export const isReactApp = (source: string) => /^\s*export\s+default\b/m.test(source) || /^\s*import\s[^;]*\bfrom\s*["'](react|iris|lucide-react)["']/m.test(source);
+export { isReactApp } from "../core/react-kit-meta";
 
 type Compiled = { ok: true; code: string } | { ok: false; problems: { message: string; line?: number }[] };
 let compiler: Promise<(source: string) => Compiled> | null = null;

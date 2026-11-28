@@ -100,6 +100,22 @@ describe("load() reads", () => {
     fake.threads.set("thr_b", { ...(fake.threads.get("thr_b") as FakeThread), deletedAt: 1 });
     expect(await files.loadFile("thr_a", path.join(storageDir, "thr_b", "shot.json"), false)).toMatchObject({ ok: false });
   });
+  it("accepts a file named through the real path of a symlinked workspace (C1)", async () => {
+    const wsLink = path.join(tmp, "ws-link");
+    symlinkSync(ws, wsLink);
+    const fake = fakeBb();
+    fake.threads.set("thr_link", { id: "thr_link", projectId: "prj_1", environment: { id: "env_1", path: wsLink, hostId: "host_local" }, storage: path.join(storageDir, "thr_a") });
+    const files = createFiles(fake.bb);
+    const realFile = path.join(realpathSync(wsLink), "src", "a.json");
+    expect(await files.loadFile("thr_link", realFile, false)).toMatchObject({ ok: true, value: { n: 1 } });
+  });
+  it("refuses a same-project peer storage folder symlinked to another project's storage (X3)", async () => {
+    const peerLink = path.join(storageDir, "thr_d");
+    symlinkSync(path.join(storageDir, "thr_c"), peerLink);
+    const { fake, files } = setup();
+    fake.threads.set("thr_d", { id: "thr_d", projectId: "prj_1", storage: peerLink });
+    expect(await files.loadFile("thr_a", path.join(peerLink, "other.json"), false)).toMatchObject({ ok: false });
+  });
 });
 
 describe("folder listings", () => {

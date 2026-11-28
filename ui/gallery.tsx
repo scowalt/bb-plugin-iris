@@ -46,15 +46,15 @@ export function GalleryPage(props: GalleryProps) {
   if (mod) return <mod.GalleryPage {...props} host={HOST} />;
   if (error)
     return (
-      <div role="alert" className="flex h-full flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+      <div data-iris-chrome="" role="alert" className="flex h-full flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
         The gallery could not load: {error}
-        <button type="button" onClick={() => setAttempt(attempt + 1)} className="rounded-md px-2.5 py-1 text-foreground ring-1 ring-border hover:bg-state-hover">
+        <button type="button" onClick={() => setAttempt(attempt + 1)} className="iris-hit rounded-md px-2.5 py-1 text-foreground ring-1 ring-border hover:bg-state-hover">
           Try again
         </button>
       </div>
     );
   return (
-    <div className="flex h-full min-h-0 bg-background" aria-busy="true" aria-label="Loading the gallery">
+    <div data-iris-chrome="" className="flex h-full min-h-0 bg-background" aria-busy="true" aria-label="Loading the gallery">
       <div className="mx-auto w-full max-w-[920px] px-6 pt-9">
         <Shimmer className="h-8 w-48 rounded-md" />
         <Shimmer className="mt-6 h-64 w-full rounded-[14px]" />

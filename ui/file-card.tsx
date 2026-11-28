@@ -4,6 +4,7 @@
 import { useRpc, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { useEffect, useRef, useState } from "react";
 import { cardFromFile } from "../core/pins";
+import { isReactApp } from "../core/react-kit-meta";
 import type { RpcContract } from "../shared/rpc";
 import { IrisBlock } from "./block";
 import { usePageVisible } from "./timers";
@@ -19,9 +20,6 @@ export function shortHash(text: string): string {
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(36);
 }
-
-/** A TSX module rather than Iris markup. */
-const isReactModule = (source: string) => /^\s*export\s+default\b/m.test(source) || /^\s*import\s[^;]*\bfrom\s*["'](react|iris|lucide-react)["']/m.test(source);
 
 export interface FileCardState {
   source: string | null;
@@ -92,7 +90,7 @@ export function useFileCard(threadId: string, file: string | null, active = true
         if (typeof r.value !== "string") return { source: prev.source, error: "not a text file" };
         const next = cardFromFile(r.value);
         if (next.length > MAX_FILE_CARD) return { source: prev.source, error: `the card is longer than ${MAX_FILE_CARD.toLocaleString("en-US")} characters` };
-        if (isReactModule(next)) return { source: null, error: "it holds an iris-react app; a file card takes Iris markup" };
+        if (isReactApp(next)) return { source: null, error: "it holds an iris-react app; a file card takes Iris markup" };
         return prev.source === next && !prev.error ? prev : { source: next, error: null };
       });
       if (runningRef.current) timer = setTimeout(() => void tick(), FILE_EVERY_MS);

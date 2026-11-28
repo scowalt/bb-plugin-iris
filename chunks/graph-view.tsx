@@ -3,19 +3,10 @@
 // with a pinch or the buttons, drag nodes, click one for its detail.
 
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Glyph, Prose, Shimmer, cn, loadChunk, num, str, toneColor, useEnv, useRovingGroup } from "@iris/ui";
-import { isFnValue, isPendingValue, toText } from "../core/evaluate";
+import { Glyph, Prose, Shimmer, cn, num, str, toneColor, useEnv, useRovingGroup } from "@iris/ui";
+import { isPendingValue, signature, toText } from "../core/evaluate";
 import type { ViewProps } from "../ui/render";
-
-type GraphChunk = typeof import("./graph");
-
-function signature(v: unknown): string {
-  try {
-    return JSON.stringify(v, (_, x) => (isFnValue(x) ? `fn@${(x.body as { start?: number }).start ?? ""}` : x)) ?? "";
-  } catch {
-    return String(Math.random());
-  }
-}
+import { force, layered } from "./graph";
 
 interface GNode {
   id: string;
@@ -116,18 +107,6 @@ export function GraphView({ props }: ViewProps) {
   const graph = useMemo(() => (pending ? { nodes: [], edges: [] } : normalize(props.nodes, props.edges)), [key, pending]); // eslint-disable-line react-hooks/exhaustive-deps
   const byId = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph]);
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const [chunk, setChunk] = useState<GraphChunk | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    loadChunk<GraphChunk>("graph").then(
-      (c) => live && setChunk(c),
-      (e: unknown) => live && setLoadError(e instanceof Error ? e.message : String(e)),
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
   const [layoutKind, setLayoutKind] = useState<"layered" | "force">(str(props.layout) === "force" ? "force" : "layered");
   const LAYOUTS = ["layered", "force"] as const;
   const layoutTabs = useRovingGroup({ count: LAYOUTS.length, active: LAYOUTS.indexOf(layoutKind), onMove: (k) => setLayoutKind(LAYOUTS[k]) });
@@ -144,11 +123,11 @@ export function GraphView({ props }: ViewProps) {
   const asked = ["LR", "TB", "RL", "BT"].includes(str(props.direction) ?? "") ? (str(props.direction) as "LR" | "TB" | "RL" | "BT") : null;
   const dir = asked ?? (width < 520 ? "TB" : "LR");
   const layout = useMemo(() => {
-    if (!chunk || !graph.nodes.length) return null;
+    if (!graph.nodes.length) return null;
     const input = graph.nodes.map((n) => ({ id: n.id, width: n.width, height: n.height }));
     const edges = graph.edges.map((e) => ({ from: e.from, to: e.to, labelWidth: e.label ? e.label.length * 6.2 + 10 : 0 }));
-    return layoutKind === "force" ? chunk.force(input, edges) : chunk.layered(input, edges, dir);
-  }, [chunk, graph, layoutKind, dir]);
+    return layoutKind === "force" ? force(input, edges) : layered(input, edges, dir);
+  }, [graph, layoutKind, dir]);
 
   // Nodes the person dragged keep their place until the layout changes.
   const [moved, setMoved] = useState<Record<string, { x: number; y: number }>>({});
@@ -273,7 +252,6 @@ export function GraphView({ props }: ViewProps) {
 
   if (pending) return <Shimmer className="h-64" />;
   if (!graph.nodes.length) return <div className="rounded-lg bg-muted/40 py-8 text-center text-xs text-muted-foreground">No nodes to draw</div>;
-  if (loadError) return <div className="rounded-lg bg-muted/40 py-6 text-center text-xs text-muted-foreground">The graph layout couldn't load: {loadError}</div>;
 
   const pickedNode = picked ? (byId.get(picked) ?? null) : null;
   const uses = pickedNode ? graph.edges.filter((e) => e.from === pickedNode.id).map((e) => e.to) : [];
@@ -383,9 +361,9 @@ export function GraphView({ props }: ViewProps) {
           </svg>
         )}
         <div className="absolute right-1.5 bottom-1.5 flex items-center gap-0.5 rounded-lg bg-card/90 p-0.5 shadow-[0_0_0_1px_var(--border)] backdrop-blur-sm">
-          <div className="mr-0.5 flex rounded-md bg-muted/70 p-0.5 text-[11.5px]" role="tablist" aria-label="Layout" {...layoutTabs.group}>
+          <div className="mr-0.5 flex rounded-md bg-muted/70 p-0.5 text-[11.5px]" role="radiogroup" aria-label="Layout" {...layoutTabs.group}>
             {LAYOUTS.map((k, i) => (
-              <button key={k} type="button" role="tab" aria-selected={layoutKind === k} aria-controls={`${uid}-canvas`} {...layoutTabs.item(i)} onClick={() => setLayoutKind(k)} className={cn("rounded px-2 py-0.5 capitalize", layoutKind === k ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}>
+              <button key={k} type="button" role="radio" aria-checked={layoutKind === k} {...layoutTabs.item(i)} onClick={() => setLayoutKind(k)} className={cn("rounded px-2 py-0.5 capitalize", layoutKind === k ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}>
                 {k}
               </button>
             ))}

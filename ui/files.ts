@@ -4,7 +4,7 @@ import { useRpc } from "@get-bb/plugin-sdk/app";
 import type { RpcContract } from "../shared/rpc";
 import { DEMO_THREAD } from "./demo";
 import { useEnv } from "./env";
-import { LruMap } from "./lru";
+import { LruMap } from "../core/lru";
 
 /** final: reading the file again can't help (not an image type, over the size limit). */
 export type ImageState = { status: "loading" } | { status: "ok"; url: string } | { status: "error"; error: string; final?: boolean };

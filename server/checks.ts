@@ -9,8 +9,11 @@ import { isBbSource } from "../core/bb-data";
 import { isPluginSource, loadPluginData, parsePluginSource } from "../core/plugin-data";
 import type { LoadResult } from "../core/program";
 import { readFileSync } from "node:fs";
+import { isReactApp } from "../core/react-kit-meta";
 import { chunkDir } from "./chunks";
 import type { Files } from "./files";
+
+export { isReactApp };
 
 /** How long a bb read or a plugin feed may take before the check names it instead of waiting. */
 export const SOURCE_TIMEOUT_MS = 5000;
@@ -24,23 +27,6 @@ export interface CheckOutcome {
 
 /** A load() that never answers: the card's own markup is checked, never the files it reads. */
 export const pendingLoad = () => new Promise<LoadResult>(() => undefined);
-
-/** A TSX module rather than Iris markup. Line-anchored and bounded, so it costs linear time on any input. */
-export function isReactApp(source: string): boolean {
-  if (/^[ \t]*export[ \t]+default\b/m.test(source)) return true;
-  const starts = [...source.matchAll(/^[ \t]*import\s/gm)].map((m) => m.index);
-  for (let k = 0; k < starts.length; k++) {
-    // One import statement: up to its semicolon, the next import or 2,000 characters, so the
-    // statements read never overlap and the whole scan stays proportional to the source.
-    const from = starts[k];
-    const limit = Math.min(starts[k + 1] ?? source.length, from + 2000);
-    const span = source.slice(from, limit);
-    const semi = span.indexOf(";");
-    const statement = semi >= 0 ? span.slice(0, semi) : span;
-    if (/\bfrom\s*["'](react|iris|lucide-react)["']/.test(statement)) return true;
-  }
-  return false;
-}
 
 type Compiler = { compileApp(s: string): { ok: true; code: string } | { ok: false; problems: { message: string; line?: number }[] } };
 

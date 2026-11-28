@@ -281,7 +281,6 @@ export function LiveProgressView({ props }: ViewProps) {
   );
 }
 
-/** Where a task stands by its status and counts: still running, finished, or failed. */
 function TaskBar({ task, big, label, unit, samples, quietFor, stallAfter, now, sample }: { task: ProgressTask; big: boolean; label?: string; unit?: string; samples: { at: number; done: number }[]; quietFor: number; stallAfter: number; now: number; sample: boolean }) {
   const { palette } = useEnv();
   const known = task.total > 0;

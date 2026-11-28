@@ -303,13 +303,13 @@ function RowTabs({ value, onChange, labels }: { value: "issues" | "all"; onChang
   const modes = ["issues", "all"] as const;
   const tabs = useRovingGroup({ count: modes.length, active: modes.indexOf(value), onMove: (i) => onChange(modes[i]) });
   return (
-    <div className="flex shrink-0 rounded-full bg-muted/70 p-0.5 text-[12px]" role="tablist" aria-label="Rows" {...tabs.group}>
+    <div className="flex shrink-0 rounded-full bg-muted/70 p-0.5 text-[12px]" role="radiogroup" aria-label="Rows" {...tabs.group}>
       {modes.map((m, i) => (
         <button
           key={m}
           type="button"
-          role="tab"
-          aria-selected={value === m}
+          role="radio"
+          aria-checked={value === m}
           {...tabs.item(i)}
           onClick={() => onChange(m)}
           className={cn("inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 tabular-nums", value === m ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}

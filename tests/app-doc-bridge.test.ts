@@ -125,8 +125,8 @@ describe("frame bridge", () => {
     b.fire("keydown", new KeyboardEvent(true, "Tab"));
     b.fire("click", new UIEvent(true, 0));
     b.iris.copy("b");
-    // Leaving the frame resets it.
-    b.fire("blur", { target: b.window });
+    // Leaving the frame resets it, even if page code tampers with Event.prototype.target.
+    b.fire("blur", { target: null });
     b.fire("click", new UIEvent(true, 0));
     b.iris.copy("c");
     await new Promise((r) => setTimeout(r, 20));

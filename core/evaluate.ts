@@ -215,7 +215,7 @@ export class Interpreter {
             if (v != null && typeof v === "object") Object.assign(out, plainCopy(v));
             continue;
           }
-          const key = p.computed ? String(this.eval(p.key as Expr, scope)) : (p.key as string);
+          const key = p.computed ? nativeText(this.eval(p.key as Expr, scope), this) : (p.key as string);
           if (BLOCKED.has(key)) throw new IrisError(`"${key}" can't be used as a key`, e.start, e.end);
           out[key] = this.eval(p.value, scope);
         }
@@ -463,7 +463,7 @@ export function binary(op: string, l: unknown, r: unknown): unknown {
       return (l as number) ** (r as number);
     case "==":
     case "===":
-      return l === r || (l == null && r == null) || (typeof l !== typeof r && (typeof l === "number" || typeof r === "number") && plainString(l) === plainString(r));
+      return l === r || (l == null && r == null) || (typeof l !== typeof r && (typeof l === "number" || typeof r === "number") && !Array.isArray(l) && !Array.isArray(r) && plainString(l) === plainString(r));
     case "!=":
     case "!==":
       return !binary("==", l, r);
@@ -576,8 +576,10 @@ const STRING_METHODS = new Set([
 const NUMBER_METHODS = new Set(["toFixed", "toPrecision", "toLocaleString", "toString"]);
 const FN_ARG_METHODS = new Set(["map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every", "reduce", "reduceRight", "flatMap", "forEach", "sort"]);
 
+const STRING_FIRST_ARG_METHODS = new Set(["split", "includes", "startsWith", "endsWith", "indexOf", "lastIndexOf", "localeCompare"]);
+
 function getMember(obj: unknown, keyRaw: unknown, at: { start: number; end: number }, it: Interpreter): unknown {
-  const key = typeof keyRaw === "number" ? keyRaw : String(keyRaw);
+  const key = typeof keyRaw === "number" ? keyRaw : nativeText(keyRaw, it);
   if (typeof key === "string" && BLOCKED.has(key)) throw new IrisError(`"${key}" can't be read`, at.start, at.end);
   if (Array.isArray(obj)) {
     if (key === "length") return obj.length;
@@ -596,6 +598,9 @@ function getMember(obj: unknown, keyRaw: unknown, at: { start: number; end: numb
         const native = args.map((a) => (isFnValue(a) ? it.toJs(a, key) : a));
         if (key === "repeat" || key === "padStart" || key === "padEnd" || key === "replaceAll" || key === "replace" || key === "concat") {
           return boundedString(obj, key, native, it);
+        }
+        if (STRING_FIRST_ARG_METHODS.has(key) && native[0] !== undefined) {
+          native[0] = nativeText(native[0], it);
         }
         return (String.prototype[key as keyof string] as (...a: unknown[]) => unknown).apply(obj, native);
       });
@@ -657,7 +662,7 @@ function arrayMethod(arr: unknown[], key: string, it: Interpreter): (...a: unkno
         return out;
       }
       case "join":
-        return joinList(arr, a[0] === undefined ? "," : String(a[0]), it, new Set());
+        return joinList(arr, a[0] === undefined ? "," : nativeText(a[0], it), it, new Set());
       case "reverse":
         return arr.slice().reverse();
       case "entries":
@@ -743,8 +748,10 @@ const count = (s: string, sub: string): number => {
 function boundedString(s: string, key: string, args: unknown[], it: Interpreter): string {
   let bound = 0;
   if (key === "repeat") bound = s.length * Math.max(0, Number(args[0]) || 0);
-  else if (key === "padStart" || key === "padEnd") bound = Number(args[0]) || 0;
-  else if (key === "concat") {
+  else if (key === "padStart" || key === "padEnd") {
+    bound = Number(args[0]) || 0;
+    if (args[1] !== undefined) args = [args[0], nativeText(args[1], it)];
+  } else if (key === "concat") {
     // Each argument as the native method reads it, but built with a cap: a nested list joins with commas.
     args = args.map((x) => nativeText(x, it));
     bound = args.reduce<number>((n, x) => n + (x as string).length, s.length);
@@ -756,7 +763,7 @@ function boundedString(s: string, key: string, args: unknown[], it: Interpreter)
     if (typeof repl === "function") {
       let total = s.length;
       const wrapped = (...m: unknown[]) => {
-        const out = String(repl(...m));
+        const out = nativeText(repl(...m), it);
         total += out.length;
         if (total > MAX_STRING) throw tooLongText(`${key}()`);
         return out;
@@ -771,6 +778,15 @@ function boundedString(s: string, key: string, args: unknown[], it: Interpreter)
   }
   if (bound > MAX_STRING) throw tooLongText(`${key}()`);
   return (String.prototype[key as keyof string] as (...a: unknown[]) => string).apply(s, args);
+}
+
+/** A stable key for a value that may hold Iris functions: a function counts by where it was written. */
+export function signature(v: unknown): string {
+  try {
+    return JSON.stringify(v, (_, x) => (isFnValue(x) ? `fn@${(x.body as { start?: number }).start ?? ""}` : x)) ?? "";
+  } catch {
+    return String(Math.random());
+  }
 }
 
 // localeCompare builds a collator on every call; one shared collator is ~30x faster on a big sort.

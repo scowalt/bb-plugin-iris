@@ -4,8 +4,9 @@
 // Pipeline draws a CI run it is given. In the gallery (no thread) the live
 // ones draw sample data, marked as such.
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { defineRpcContract as DefineRpcContract } from "@get-bb/plugin-sdk";
 import { experimental_Diff as HostDiff, experimental_useRpcKeyedQuery, useBbNavigate, useRpc, useSdk } from "@get-bb/plugin-sdk/app";
-import { Chip, Glyph, Shimmer, cn, prStatusContract, str, useEnv } from "@iris/ui";
+import { Chip, Glyph, Shimmer, cn, str, useEnv } from "@iris/ui";
 import { isPendingValue } from "../core/evaluate";
 import { environmentChangeMatters, projectChangeMatters, threadChangeMatters, type LiveWatch } from "../core/live-events";
 import { formatValue } from "../core/format";
@@ -52,6 +53,28 @@ function errorText(e: unknown): string {
 }
 
 const NO_KEYS: string[] = [];
+
+// StandardSchemaV1 validator for bb--github-pr-status so the frontend never pulls in zod (~189 KB).
+function standardSchema<T>(check: (v: unknown) => T | null, expect: string) {
+  return {
+    "~standard": {
+      version: 1 as const,
+      vendor: "iris",
+      types: undefined as unknown as { readonly input: T; readonly output: T },
+      validate: (v: unknown) => {
+        const ok = check(v);
+        return ok === null ? { issues: [{ message: `Expected ${expect}` }] } : { value: ok };
+      },
+    },
+  };
+}
+const defineRpcContract: typeof DefineRpcContract = (contract) => contract as never;
+const PR_STATUS_CONTRACT = defineRpcContract({
+  pullRequests: {
+    input: standardSchema<{ keys: string[] }>((v) => (v && typeof v === "object" && Array.isArray((v as { keys?: unknown }).keys) && (v as { keys: unknown[] }).keys.every((k) => typeof k === "string") ? (v as { keys: string[] }) : null), "{ keys: string[] }"),
+    output: standardSchema<Record<string, unknown>>((v) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null), "object"),
+  },
+});
 
 /** Shortest gap between two reads of one card, so a burst of edits reads once. */
 const MIN_GAP_MS = 1000;
@@ -177,7 +200,7 @@ function useLive<T>(key: string, load: (threadId: string) => Promise<T>, sample:
   // again when it says one changed.
   const prList = watchRef.current.pullRequests;
   const prKeys = prList?.length ? [...prList].sort() : NO_KEYS;
-  const pr = experimental_useRpcKeyedQuery({ pluginId: "bb--github-pr-status", contract: prStatusContract(), method: "pullRequests", keys: prKeys, enabled: prKeys.length > 0 });
+  const pr = experimental_useRpcKeyedQuery({ pluginId: "bb--github-pr-status", contract: PR_STATUS_CONTRACT, method: "pullRequests", keys: prKeys, enabled: prKeys.length > 0 });
   const prSeen = prKeys.length && pr.data ? JSON.stringify(prKeys.map((k) => pr.data?.[k] ?? null)) : null;
   const prLast = useRef<string | null>(null);
   useEffect(() => {

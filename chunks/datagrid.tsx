@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { Glyph, Shimmer, cn, fmt, num, renderElementValue, str, toneColor, useEnv, useRovingGroup } from "@iris/ui";
-import { isElementValue, isFnValue, isPendingValue, toText } from "../core/evaluate";
+import { isElementValue, isFnValue, isPendingValue, signature, toText } from "../core/evaluate";
 import { AGGS, type Agg, type GridColumn, type GridData, type PivotSpec, columnStats, groupRows, normalizeGrid, pivot, pivotToCsv, query, rowsToCsv, searchIndex, suggestGroupKey, toCsv } from "../core/grid";
 import type { ViewProps } from "../ui/render";
 
@@ -140,15 +140,6 @@ export function DataGridView({ props }: ViewProps) {
       </div>
     </div>
   );
-}
-
-/** A stable key for a value that may hold functions: a function counts by where it was written. */
-export function signature(v: unknown): string {
-  try {
-    return JSON.stringify(v, (_, x) => (isFnValue(x) ? `fn@${(x.body as { start?: number }).start ?? ""}` : x)) ?? "";
-  } catch {
-    return String(Math.random());
-  }
 }
 
 function labelOf(data: GridData, key: string) {

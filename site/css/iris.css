@@ -250,6 +250,7 @@
   :where([data-bb-plugin="iris"]) .h-64, :where([data-bb-plugin="iris"]).h-64 { height: calc(var(--spacing) * 64); }
   :where([data-bb-plugin="iris"]) .h-72, :where([data-bb-plugin="iris"]).h-72 { height: calc(var(--spacing) * 72); }
   :where([data-bb-plugin="iris"]) .h-\[1\.2em\], :where([data-bb-plugin="iris"]).h-\[1\.2em\] { height: 1.2em; }
+  :where([data-bb-plugin="iris"]) .h-\[1em\], :where([data-bb-plugin="iris"]).h-\[1em\] { height: 1em; }
   :where([data-bb-plugin="iris"]) .h-\[18px\], :where([data-bb-plugin="iris"]).h-\[18px\] { height: 18px; }
   :where([data-bb-plugin="iris"]) .h-\[220px\], :where([data-bb-plugin="iris"]).h-\[220px\] { height: 220px; }
   :where([data-bb-plugin="iris"]) .h-\[260px\], :where([data-bb-plugin="iris"]).h-\[260px\] { height: 260px; }
@@ -1722,7 +1723,12 @@
 }
   @media (hover: none) {
   :where([data-bb-plugin="iris"]) .\[\@media\(hover\:none\)\]\:pointer-events-auto, :where([data-bb-plugin="iris"]).\[\@media\(hover\:none\)\]\:pointer-events-auto { pointer-events: auto; }
+  :where([data-bb-plugin="iris"]) .\[\@media\(hover\:none\)\]\:static, :where([data-bb-plugin="iris"]).\[\@media\(hover\:none\)\]\:static { position: static; }
+  :where([data-bb-plugin="iris"]) .\[\@media\(hover\:none\)\]\:mb-1\.5, :where([data-bb-plugin="iris"]).\[\@media\(hover\:none\)\]\:mb-1\.5 { margin-bottom: calc(var(--spacing) * 1.5); }
+  :where([data-bb-plugin="iris"]) .\[\@media\(hover\:none\)\]\:flex, :where([data-bb-plugin="iris"]).\[\@media\(hover\:none\)\]\:flex { display: flex; }
   :where([data-bb-plugin="iris"]) .\[\@media\(hover\:none\)\]\:grid, :where([data-bb-plugin="iris"]).\[\@media\(hover\:none\)\]\:grid { display: grid; }
+  :where([data-bb-plugin="iris"]) .\[\@media\(hover\:none\)\]\:justify-end, :where([data-bb-plugin="iris"]).\[\@media\(hover\:none\)\]\:justify-end { justify-content: flex-end; }
+  :where([data-bb-plugin="iris"]) .\[\@media\(hover\:none\)\]\:bg-transparent, :where([data-bb-plugin="iris"]).\[\@media\(hover\:none\)\]\:bg-transparent { background-color: rgba(0, 0, 0, 0); }
   :where([data-bb-plugin="iris"]) .\[\@media\(hover\:none\)\]\:opacity-100, :where([data-bb-plugin="iris"]).\[\@media\(hover\:none\)\]\:opacity-100 { opacity: 1; }
 }
   @media (pointer: coarse) {
@@ -1730,9 +1736,6 @@
   :where([data-bb-plugin="iris"]) .\[\@media\(pointer\:coarse\)\]\:text-\[14\.5px\], :where([data-bb-plugin="iris"]).\[\@media\(pointer\:coarse\)\]\:text-\[14\.5px\] { font-size: 14.5px; }
   :where([data-bb-plugin="iris"]) .\[\@media\(pointer\:coarse\)\]\:opacity-60, :where([data-bb-plugin="iris"]).\[\@media\(pointer\:coarse\)\]\:opacity-60 { opacity: 0.6; }
 }
-}
-@keyframes spin { 
-  100% { transform: rotate(360deg); }
 }
 [data-iris-root]:not([data-iris-root] *) { --iris-hairline: color-mix(in oklab, var(--border), var(--foreground) 10%); }
 [data-iris-root] * { --border: var(--iris-hairline); }
@@ -1764,7 +1767,7 @@
 [data-iris-root] .iris-diagram g.node:hover > :first-child, [data-iris-root] .iris-diagram g.node:focus-visible > :first-child { filter: brightness(1.12); stroke: var(--iris-accent) !important; }
 [data-iris-root] .iris-diagram g.node:focus-visible { outline: none; }
 [data-iris-root] .iris-readout { filter: drop-shadow(rgba(0, 0, 0, 0.18) 0px 6px 14px); }
-[data-iris-root] .iris-tools { box-shadow: 0 0 0 1px var(--border); }
+[data-iris-root] .iris-tools { box-shadow: 0 0 0 1px var(--border); border-radius: 6px; }
 [data-iris-snapshot] .iris-tools, [data-iris-snapshot] .iris-readout, [data-iris-snapshot] [data-iris-snapshot-skip] { display: none !important; }
 [data-iris-root] .iris-card .iris-tools { box-shadow: none; background: 0px 0px; }
 @keyframes iris-flow { 

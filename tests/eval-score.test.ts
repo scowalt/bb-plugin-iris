@@ -185,9 +185,24 @@ describe("eval tools", () => {
     expect((await call("iris_pin", { source: "x".repeat(100_001) })).text).toContain("longer than 100000 characters");
     expect((await call("iris_docs", { components: [] })).text).toContain("at least 1 items");
   });
-  it("checks iris-react modules in iris_check", async () => {
+  it("checks iris-react modules in iris_check and matches iris_examples case-insensitively", async () => {
     const call = createTools(resolveFixtures({}));
     expect((await call("iris_check", { source: 'import { Card } from "iris";\nexport default () => <Card title="x" />;' })).text).toMatch(/^OK: the iris-react app compiles/);
+    const ex = await call("iris_examples", { families: [" planning ", "Nope"] });
+    expect(ex.isError).toBeFalsy();
+    expect(ex.text).toContain("Not a family: Nope");
+  });
+  it("sends the exact same trimmed tool schemas bb registers", async () => {
+    const { fakeBb } = await import("./server-fake");
+    const { default: plugin } = await import("../server");
+    const fake = fakeBb();
+    await plugin(fake.bb);
+    for (const t of TOOLS) {
+      const reg = fake.tools.get(t.name);
+      expect(reg, t.name).toBeDefined();
+      expect(t.description, t.name).toBe(reg!.description);
+      expect(t.inputSchema, t.name).toEqual(reg!.parameters);
+    }
   });
 });
 

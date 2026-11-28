@@ -14,6 +14,23 @@ const KIT_COMPONENT_SET: ReadonlySet<string> = new Set(KIT_COMPONENTS);
 /** What the frame's require() resolves; anything else fails with a readable error. */
 export const MODULES = ["react", "react/jsx-runtime", "react-dom", "react-dom/client", "iris", "lucide-react"] as const;
 
+/** A TSX module (an iris-react app) rather than Iris markup. Line-anchored and bounded, so it costs linear time on any input. */
+export function isReactApp(source: string): boolean {
+  if (/^[ \t]*export[ \t]+default\b/m.test(source)) return true;
+  const starts = [...source.matchAll(/^[ \t]*import\s/gm)].map((m) => m.index);
+  for (let k = 0; k < starts.length; k++) {
+    // One import statement: up to its semicolon, the next import or 2,000 characters, so the
+    // statements read never overlap and the whole scan stays proportional to the source.
+    const from = starts[k];
+    const limit = Math.min(starts[k + 1] ?? source.length, from + 2000);
+    const span = source.slice(from, limit);
+    const semi = span.indexOf(";");
+    const statement = semi >= 0 ? span.slice(0, semi) : span;
+    if (/\bfrom\s*["'](react|iris|lucide-react)["']/.test(statement)) return true;
+  }
+  return false;
+}
+
 export interface AppProblem {
   message: string;
   line?: number;

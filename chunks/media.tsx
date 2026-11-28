@@ -1,14 +1,13 @@
 // Media views: Gallery (a grid with a lightbox), Hotspots (pins on an image),
 // Map (OpenStreetMap tiles with a list of places) and PhotoSearch (a credited
 // Commons photo). Tiles, places and photos come only through Iris's server
-// (ui/web.ts); the judgments live in core/media.ts.
+// (chunks/web.ts); the judgments live in core/media.ts.
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import { Glyph, Lightbox, Shimmer, cn, imageError, inkFor, num, str, useEnv, useLoadedImage, useLoadedImages, useTone, type ImageState } from "@iris/ui";
 import { isPendingValue } from "../core/evaluate";
 import {
-  type GalleryImage,
   type Hotspot,
   type MapView as View,
   type Place,
@@ -20,7 +19,6 @@ import {
   normalizePlaces,
   placeOnFrame,
   visibleTiles,
-  wrapIndex,
   zoomView,
   MAP_MAX_ZOOM,
   MAP_MIN_ZOOM,

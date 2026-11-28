@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { KIT, KIT_EXPORTS as DOC_EXPORTS, KIT_HELPERS } from "../core/react-kit";
-import { KIT_COMPONENTS, KIT_EXPORTS, KIT_HELPER_NAMES, missingKitImports } from "../core/react-kit-meta";
+import { KIT_COMPONENTS, KIT_EXPORTS, KIT_HELPER_NAMES, isReactApp, missingKitImports } from "../core/react-kit-meta";
 
 const ROOT = join(__dirname, "..");
 
@@ -25,5 +25,13 @@ describe("react kit metadata", () => {
   it("still flags a kit component drawn without an import", () => {
     expect(missingKitImports('jsx.call(void 0, Card, {})')).toEqual([expect.objectContaining({ message: expect.stringContaining("<Card> is used but not imported") })]);
     expect(missingKitImports('jsx.call(void 0, Widget, {})')).toEqual([]);
+  });
+
+  it("tells iris-react modules from markup in linear time", () => {
+    expect(isReactApp('import { Card } from "iris";\n<Card />')).toBe(true);
+    expect(isReactApp('<Card title="Hi" />')).toBe(false);
+    const t0 = performance.now();
+    expect(isReactApp("import \n".repeat(6000))).toBe(false);
+    expect(performance.now() - t0).toBeLessThan(100);
   });
 });

@@ -1,8 +1,8 @@
 // The tools an agent has in bb, as the eval agent gets them: the same names, descriptions and
-// parameters server.ts registers (tests/eval-score.test.ts keeps names and descriptions in step;
-// arguments are checked against these schemas, as bb refuses a call that breaks them), answered from the
-// case's fixtures instead of bb. iris_ask is answered with the picker's own starting values, pins
-// and card inputs live in memory for one run, and load() reads the case's files.
+// parameters server/tools.ts registers (tests/eval-score.test.ts keeps names, descriptions and
+// schemas in step; arguments are checked against the same bounds server/tools.ts enforces),
+// answered from the case's fixtures instead of bb. iris_ask is answered with the picker's own
+// starting values, pins and card inputs live in memory for one run, and load() reads the case's files.
 import { ASK_DESCRIPTION, ASK_PARAMETERS } from "../core/ask";
 import { cardsInMessage, planInputs, type CardRef } from "../core/cards";
 import { formatReport } from "../core/check";
@@ -18,17 +18,17 @@ export const TOOLS = [
   {
     name: "iris_docs",
     description: 'Props and example for named Iris components; "React" for iris-react kit, "bb" for bb: data.',
-    inputSchema: { type: "object", properties: { components: { type: "array", items: { type: "string", minLength: 1, maxLength: 40 }, minItems: 1, maxItems: 10, description: 'e.g. ["Chart", "Table"]' } }, required: ["components"], additionalProperties: false },
+    inputSchema: { type: "object", properties: { components: { type: "array", items: { type: "string" }, description: 'e.g. ["Chart", "Table"]' } }, required: ["components"], additionalProperties: false },
   },
   {
     name: "iris_examples",
     description: 'Examples for component families (index headings); "Recipes" for combined patterns.',
-    inputSchema: { type: "object", properties: { families: { type: "array", items: { type: "string", minLength: 1, maxLength: 40 }, minItems: 1, maxItems: 6, description: 'e.g. ["Planning", "Charts"]' } }, required: ["families"], additionalProperties: false },
+    inputSchema: { type: "object", properties: { families: { type: "array", items: { type: "string" }, description: 'e.g. ["Planning", "Charts"]' } }, required: ["families"], additionalProperties: false },
   },
   {
     name: "iris_check",
     description: "Checks an ```iris block (syntax, props, load() files, input bounds) and outlines it; compiles ```iris-react.",
-    inputSchema: { type: "object", properties: { source: { type: "string", minLength: 1, maxLength: 200_000, description: "Block without ``` lines" } }, required: ["source"], additionalProperties: false },
+    inputSchema: { type: "object", properties: { source: { type: "string", description: "Block without ``` lines" } }, required: ["source"], additionalProperties: false },
   },
   { name: "iris_ask", description: ASK_DESCRIPTION, inputSchema: ASK_PARAMETERS },
   {
@@ -37,12 +37,12 @@ export const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        source: { type: "string", minLength: 1, maxLength: 100_000, description: "Iris markup" },
-        file: { type: "string", minLength: 1, maxLength: 2000, description: "Path, e.g. $BB_THREAD_STORAGE/status.iris" },
-        title: { type: "string", minLength: 1, maxLength: 120 },
-        id: { type: "string", minLength: 1, maxLength: 40, description: "a-z, 0-9, dashes" },
-        alert_when: { type: "string", minLength: 1, maxLength: 500, description: 'Iris expr, e.g. build.state == "failed"' },
-        alert_message: { type: "string", minLength: 1, maxLength: 200 },
+        source: { type: "string", description: "Iris markup" },
+        file: { type: "string", description: "Path, e.g. $BB_THREAD_STORAGE/status.iris" },
+        title: { type: "string" },
+        id: { type: "string", description: "a-z, 0-9, dashes" },
+        alert_when: { type: "string", description: 'Iris expr, e.g. build.state == "failed"' },
+        alert_message: { type: "string" },
       },
       additionalProperties: false,
     },
@@ -50,7 +50,7 @@ export const TOOLS = [
   {
     name: "iris_unpin",
     description: "Unpins a card by id, or all with all: true.",
-    inputSchema: { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: 40 }, all: { type: "boolean" } }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { id: { type: "string" }, all: { type: "boolean" } }, additionalProperties: false },
   },
   {
     name: "iris_pins",
@@ -69,7 +69,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         card: { type: ["string", "integer"], description: "Id from iris_cards" },
-        values: { type: "object", description: 'e.g. {"seats": 20}', additionalProperties: true },
+        values: { type: "object", description: 'e.g. {"seats": 20}' },
       },
       required: ["card", "values"],
       additionalProperties: false,
@@ -79,6 +79,17 @@ export const TOOLS = [
 
 export const TOOL_NAMES = TOOLS.map((t) => t.name);
 
+/** Runtime bounds matching server/tools.ts zod checks without inflating the JSON Schema sent to models. */
+const RUNTIME_SCHEMAS: Record<string, Schema> = {
+  iris_docs: { type: "object", properties: { components: { type: "array", items: { type: "string", minLength: 1, maxLength: 40 }, minItems: 1, maxItems: 10 } }, required: ["components"], additionalProperties: false },
+  iris_examples: { type: "object", properties: { families: { type: "array", items: { type: "string", minLength: 1, maxLength: 40 }, minItems: 1, maxItems: 6 } }, required: ["families"], additionalProperties: false },
+  iris_check: { type: "object", properties: { source: { type: "string", minLength: 1, maxLength: 200_000 } }, required: ["source"], additionalProperties: false },
+  iris_ask: { type: "object", properties: { title: { type: "string", minLength: 1, maxLength: 120 }, source: { type: "string", maxLength: 100_000 }, html: { type: "string", maxLength: 400_000 }, react: { type: "string", maxLength: 200_000 }, timeoutMinutes: { type: "integer", minimum: 1, maximum: 10_080 } }, required: ["title"], additionalProperties: false },
+  iris_pin: { type: "object", properties: { source: { type: "string", minLength: 1, maxLength: 100_000 }, file: { type: "string", minLength: 1, maxLength: 2000 }, title: { type: "string", minLength: 1, maxLength: 120 }, id: { type: "string", minLength: 1, maxLength: 40 }, alert_when: { type: "string", minLength: 1, maxLength: 500 }, alert_message: { type: "string", minLength: 1, maxLength: 200 } }, additionalProperties: false },
+  iris_unpin: { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: 40 }, all: { type: "boolean" } }, additionalProperties: false },
+  iris_card_set: { type: "object", properties: { card: { type: ["string", "integer"], minLength: 1, maxLength: 200, minimum: 1 }, values: { type: "object", additionalProperties: true } }, required: ["card", "values"], additionalProperties: false },
+};
+
 export interface ToolResult {
   text: string;
   isError?: boolean;
@@ -86,17 +97,16 @@ export interface ToolResult {
 
 const pending = { load: () => new Promise<LoadResult>(() => undefined) };
 
-type Schema = { type?: string | string[]; properties?: Record<string, Schema>; required?: readonly string[]; additionalProperties?: boolean; minLength?: number; maxLength?: number; minItems?: number; maxItems?: number; minimum?: number; maximum?: number; items?: Schema; enum?: readonly unknown[] };
+type Schema = { type?: string | string[]; properties?: Record<string, Schema>; required?: readonly string[]; additionalProperties?: boolean; minLength?: number; maxLength?: number; minItems?: number; maxItems?: number; minimum?: number; maximum?: number; items?: Schema };
 const kindOf = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v);
 
-/** Why the value breaks the tool's JSON Schema, as bb refuses such a call before the tool runs; null when it fits. */
+/** Why the value breaks the tool's schema or runtime bounds; null when it fits. */
 export function schemaError(schema: Schema, value: unknown, at = "input"): string | null {
   if (schema.type) {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type];
     const k = kindOf(value);
     if (!types.some((t) => t === k || (t === "number" && k === "integer"))) return `${at} must be ${types.join(" or ")}`;
   }
-  if (schema.enum && !schema.enum.includes(value)) return `${at} must be one of ${schema.enum.join(", ")}`;
   if (typeof value === "string") {
     if (schema.minLength !== undefined && value.length < schema.minLength) return `${at} is shorter than ${schema.minLength} characters`;
     if (schema.maxLength !== undefined && value.length > schema.maxLength) return `${at} is longer than ${schema.maxLength} characters`;
@@ -208,12 +218,15 @@ export function createTools(thread: ThreadFixtures) {
 
   return async function call(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     const tool = TOOLS.find((t) => t.name === name);
-    const invalid = tool ? schemaError(tool.inputSchema as Schema, args) : null;
+    const invalid = tool ? schemaError((RUNTIME_SCHEMAS[name] ?? tool.inputSchema) as Schema, args) : null;
     if (invalid) return { text: `Invalid arguments: ${invalid}`, isError: true };
     if (name === "iris_docs") return { text: docsFor((Array.isArray(args.components) ? args.components : []).map(String)) };
     if (name === "iris_examples") {
-      const known = (Array.isArray(args.families) ? args.families : []).map(String).filter((f) => (families as string[]).includes(f));
-      return known.length ? { text: examplesForGroups(known) } : { text: `Name one or more families: ${families.join(", ")}`, isError: true };
+      const asked = (Array.isArray(args.families) ? args.families : []).map(String);
+      const known = asked.map((f) => families.find((x) => x.toLowerCase() === f.trim().toLowerCase())).filter((f): f is string => Boolean(f));
+      if (!known.length) return { text: `Name one or more families: ${families.join(", ")}`, isError: true };
+      const unknown = asked.filter((f) => !families.some((x) => x.toLowerCase() === f.trim().toLowerCase()));
+      return { text: `${examplesForGroups([...new Set(known)])}${unknown.length ? `\n\nNot a family: ${unknown.join(", ")}. Families: ${families.join(", ")}` : ""}` };
     }
     if (name === "iris_check") return checkText(String(args.source ?? ""));
     if (name === "iris_ask") {

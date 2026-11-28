@@ -512,11 +512,12 @@ function Detail({ entry, prev, next, open, narrowPage }: { entry: Entry; prev: E
       <h1 className="mt-1 text-[28px] font-semibold leading-tight tracking-[-0.03em]">{entry.name}</h1>
       <p className="mt-1.5 max-w-[680px] text-[14px] leading-relaxed text-muted-foreground">{entry.summary}</p>
       {entry.aliases.length ? (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Also answers to{" "}
-          {entry.aliases.map((a) => (
-            <span key={a} className="mr-1">
+        <p className="mt-2 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <span>Also answers to</span>{" "}
+          {entry.aliases.map((a, k) => (
+            <span key={a}>
               <InlineCode>{a}</InlineCode>
+              {k < entry.aliases.length - 1 ? " " : null}
             </span>
           ))}
         </p>

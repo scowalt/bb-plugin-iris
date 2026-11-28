@@ -144,13 +144,14 @@ export function createFiles(bb: BbPluginApi) {
         // Another thread's storage on the same machine: only inside a real thread folder of bb's
         // thread-storage directory, never loose files there, and only a thread of this project.
         const all = path.dirname(r.storage.path);
-        const other = path.relative(all, t).split(path.sep)[0];
-        if (inside(all, t) && THREAD_ID.test(other) && other !== threadId) {
+        const inAll = underRoot(all, t);
+        const other = inAll ? path.relative(all, inAll).split(path.sep)[0] : "";
+        if (inAll && THREAD_ID.test(other) && other !== threadId) {
           const project = await projectOf(other);
           if (!project || !r.projectId || project !== r.projectId) return { ok: false, error: `${path.basename(requested)} is in another project's thread storage` };
           const peer = path.join(all, other);
-          // The folder itself must not be a link out of bb's storage folder.
-          if (existsSync(peer) && !inside(real(all), real(peer))) return outside;
+          // The folder itself must resolve to its own directory inside bb's storage folder, never a link elsewhere.
+          if (existsSync(peer) && real(peer) !== path.join(real(all), other)) return outside;
           root = { path: peer, hostId: r.storage.hostId };
         }
       }
@@ -159,8 +160,8 @@ export function createFiles(bb: BbPluginApi) {
       root = r.workspace;
       if (root) target = path.resolve(root.path, requested);
     }
-    if (!root || !target || !inside(root.path, target)) return outside;
-    // On this machine, a symlink inside the root must not lead outside it.
+    if (!root || !target) return outside;
+    // On this machine, a symlink inside the root must not lead outside it; missing/remote roots check as written.
     const within = underRoot(root.path, target);
     if (!within) return outside;
     return { ok: true, root, target: within, storage: root !== r.workspace, own: root === r.storage };

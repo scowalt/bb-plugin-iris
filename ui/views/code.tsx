@@ -119,7 +119,6 @@ export function DiffView({ props, text }: ViewProps) {
 
 // ---------- ANSI logs ----------
 
-export { ERROR_LINE, WARN_LINE, normalizeEscapes, parseAnsi } from "../../core/ansi";
 import { ERROR_LINE, WARN_LINE, normalizeEscapes, parseAnsi } from "../../core/ansi";
 
 export function LogsView({ props, text }: ViewProps) {

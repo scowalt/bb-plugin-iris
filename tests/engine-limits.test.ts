@@ -295,6 +295,11 @@ describe("text caps outside string methods", () => {
     expect(() => run("`${range(25).reduce((a) => [a, a], [1])}`")).toThrow(/over 1,048,576 characters/);
     expect(() => run("'' + range(25).reduce((o) => ({ a: o, b: o }), { x: 1 })")).toThrow(/over 1,048,576 characters/);
     expect(() => run("'x'.concat(range(25).reduce((a) => [a, a], [1]))")).toThrow(/over 1,048,576 characters|too much work/);
+    expect(() => run("({ [range(20).reduce((a) => [a, a], ['x'])]: 1 })")).toThrow(/over 1,048,576 characters|too much work/);
+    expect(() => run("'x'.padStart(10, range(20).reduce((a) => [a, a], ['x']))")).toThrow(/over 1,048,576 characters|too much work/);
+    expect(() => run("'x'.split(range(20).reduce((a) => [a, a], ['x']))")).toThrow(/over 1,048,576 characters|too much work/);
+    expect(() => run("['a', 'b'].join(range(20).reduce((a) => [a, a], ['x']))")).toThrow(/over 1,048,576 characters|too much work/);
+    expect(() => run("'x'.replace('x', () => range(20).reduce((a) => [a, a], ['x']))")).toThrow(/over 1,048,576 characters|too much work/);
     expect(run("`${[1, [2, 3]]} ${({ a: 1 }).a}`")).toBe("1, 2, 3 1");
   });
 

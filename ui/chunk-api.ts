@@ -5,12 +5,10 @@
 // Only functions belong here: the chunk shim calls through to the current
 // main bundle, so a plugin reload never leaves a chunk on stale bindings.
 
-import type { defineRpcContract as DefineRpcContract } from "@get-bb/plugin-sdk";
-import { z } from "zod";
 import { chunkEntryUrl, loadChunk, loadStyle, sampleUrl } from "./chunks";
 import { useEnv } from "./env";
 import { hexColor, themeVar, useGlSlot } from "./gl";
-import { inkOn, sequentialRamp, toneColor, tooClose } from "./palette";
+import { inkOn, sequentialRamp, toneColor } from "./palette";
 import { InlineError, renderElementValue, renderNodes, renderValue } from "./render";
 import { findComponent } from "../core/catalog/runtime";
 import { AppFrame } from "./app-frame";
@@ -22,32 +20,16 @@ import { Chip, Glyph, Shimmer, cn, fmt, inkFor, num, str, useTone } from "./view
 import { imageError, literalStrings, useLoadedImage, useLoadedImages } from "./files";
 import { useWipeDrag } from "./wipe";
 import { rovingTarget, useRovingGroup } from "./roving";
-import { useInView, useNow, usePageVisible, usePausableInterval, useShowing } from "./timers";
-
-const defineRpcContract: typeof DefineRpcContract = (contract) => contract as never;
-let prContract: ReturnType<typeof makePrStatusContract> | null = null;
-function makePrStatusContract() {
-  return defineRpcContract({
-    pullRequests: {
-      input: z.object({ keys: z.array(z.string()) }),
-      output: z.record(z.string(), z.unknown()),
-    },
-  });
-}
-function prStatusContract() {
-  return (prContract ??= makePrStatusContract());
-}
+import { useNow, usePausableInterval } from "./timers";
 
 export type { GlSlot } from "./gl";
-export type { RovingGroup, RovingOptions, RovingOrientation } from "./roving";
-export type { ClockOptions } from "./timers";
 export type { ImageState } from "./files";
 export { chunkEntryUrl, loadChunk, loadStyle, sampleUrl };
-export { Chip, Glyph, InlineError, literalStrings, Prose, Shimmer, cn, fmt, hexColor, imageError, inkFor, num, prStatusContract, sequentialRamp, str, themeVar, useEnv, useGlSlot };
+export { Chip, Glyph, InlineError, literalStrings, Prose, Shimmer, cn, fmt, hexColor, imageError, inkFor, num, sequentialRamp, str, themeVar, useEnv, useGlSlot };
 export { renderElementValue, renderNodes, renderValue, runCells };
 export { AppFrame, Lightbox, findComponent, options, same, useBound, useLoadedImage, useLoadedImages, useTone };
-export { inkOn, toneColor, tooClose, useWipeDrag };
-export { rovingTarget, useInView, useNow, usePageVisible, usePausableInterval, useRovingGroup, useShowing };
+export { inkOn, toneColor, useWipeDrag };
+export { rovingTarget, useNow, usePausableInterval, useRovingGroup };
 
 export const CHUNK_API = {
   get useEnv() { return useEnv; },
@@ -72,12 +54,10 @@ export const CHUNK_API = {
   get renderValue() { return renderValue; },
   get runCells() { return runCells; },
   get sequentialRamp() { return sequentialRamp; },
-  get tooClose() { return tooClose; },
   get toneColor() { return toneColor; },
   get inkOn() { return inkOn; },
   get imageError() { return imageError; },
   get literalStrings() { return literalStrings; },
-  get prStatusContract() { return prStatusContract; },
   get useWipeDrag() { return useWipeDrag; },
   get renderNodes() { return renderNodes; },
   get findComponent() { return findComponent; },
@@ -93,7 +73,4 @@ export const CHUNK_API = {
   get rovingTarget() { return rovingTarget; },
   get useNow() { return useNow; },
   get usePausableInterval() { return usePausableInterval; },
-  get useShowing() { return useShowing; },
-  get useInView() { return useInView; },
-  get usePageVisible() { return usePageVisible; },
 };

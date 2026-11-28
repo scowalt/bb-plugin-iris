@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LruMap } from "../ui/lru";
+import { LruMap } from "../core/lru";
 import { literalStrings, stringLiterals } from "../ui/files";
 import { PausableTicker } from "../ui/timers";
 import { rovingStop, rovingTarget } from "../ui/roving";

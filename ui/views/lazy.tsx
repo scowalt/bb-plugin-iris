@@ -3,17 +3,16 @@
 // shows a placeholder meanwhile, and then renders the chunk's view with the
 // same props. Chunk views see the card through "@iris/ui" (ui/chunk-api.ts).
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { type ChunkName, loadChunk } from "../chunks";
 import type { View, ViewProps } from "../render";
 import { InlineError } from "../render";
 import { Shimmer } from "./kit";
-import type { ReactNode } from "react";
 
 type ChunkViews = Record<string, View>;
 const loaded = new Map<ChunkName, ChunkViews>();
 
-function lazyView(chunk: ChunkName, name: string, opts: { height: number; whenNear?: boolean }): View {
+function lazyView(chunk: ChunkName, name: string, opts: { height: number; whenNear?: boolean; inline?: (p: ViewProps) => boolean }): View {
   function LazyView(p: ViewProps) {
     const [mod, setMod] = useState<ChunkViews | null>(() => loaded.get(chunk) ?? null);
     const [error, setError] = useState<string | null>(null);
@@ -44,6 +43,9 @@ function lazyView(chunk: ChunkName, name: string, opts: { height: number; whenNe
     if (error) return <InlineError error={new Error(`this part of Iris could not load: ${error}`)} context={`<${name}>`} />;
     const Real = mod?.[`${name}View`];
     if (!Real) {
+      if (opts.inline?.(p)) {
+        return <span ref={spot as unknown as RefObject<HTMLSpanElement | null>} className="iris-shimmer inline-block h-[1em] w-16 rounded align-middle" aria-label="Loading" />;
+      }
       const h = typeof p.props.height === "number" ? Math.max(80, Math.min(900, p.props.height)) : opts.height;
       return (
         <div ref={spot} className="min-w-0" style={{ height: h }}>
@@ -115,7 +117,7 @@ export const DecisionLogView = lazyView("craft", "DecisionLog", { height: 320 })
 export const ThemePreviewView = lazyView("craft", "ThemePreview", { height: 360 });
 export const DataGridView = lazyView("datagrid", "DataGrid", { height: 320 });
 export const GraphView = lazyView("graph-view", "Graph", { height: 340, whenNear: true });
-export const MathView = lazyView("math-view", "Math", { height: 48 });
+export const MathView = lazyView("math-view", "Math", { height: 48, inline: (p) => p.props.inline === true });
 export const FunctionPlotView = lazyView("math-view", "FunctionPlot", { height: 260 });
 export const AcceptanceView = lazyView("evidence", "Acceptance", { height: 240 });
 export const CompareView = lazyView("evidence", "Compare", { height: 300, whenNear: true });
