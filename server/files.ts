@@ -9,6 +9,7 @@ import { parseDataFile } from "../core/data";
 import { tailText } from "../core/live";
 import type { LoadResult } from "../core/program";
 import type { FileUrlResult, FolderFilesResult } from "../shared/rpc";
+import { TAIL_WINDOW_BYTES, createLocalHostDetector, readTailLocal, readTailRange } from "../server-loads";
 import { Lru, TtlCache } from "./cache";
 
 export const MAX_DATA_BYTES = 8 * 1024 * 1024;
@@ -168,35 +169,76 @@ export function createFiles(bb: BbPluginApi) {
   }
 
   /** Only the thread's workspace and thread storage (and same-project thread storage) can be read. */
-  async function readFile(threadId: string, requested: string, maxBytes: number): Promise<ReadResult> {
+  async function readFile(threadId: string, requested: string, maxBytes: number, signal?: AbortSignal): Promise<ReadResult> {
+    if (signal?.aborted) return { ok: false, error: "file read aborted" };
     const where = await resolvePath(threadId, requested);
     if (!where.ok) return where;
+    if (signal?.aborted) return { ok: false, error: "file read aborted" };
     const { root, target } = where;
     try {
-      const result = await bb.sdk.files.read({ path: target, rootPath: root.path, hostId: root.hostId });
+      const result = await bb.sdk.files.read({ path: target, rootPath: root.path, hostId: root.hostId, ...(signal ? { signal } : {}) });
       if (!("content" in result)) return { ok: false, error: "the file could not be read" };
       if (result.sizeBytes > maxBytes) return { ok: false, error: `the file is ${Math.round(result.sizeBytes / 1024)} KB, over the ${Math.round(maxBytes / 1024)} KB limit`, final: true };
       return { ok: true, content: result.content, encoding: result.contentEncoding, sha256: typeof result.sha256 === "string" ? result.sha256 : undefined };
     } catch (cause) {
+      if (signal?.aborted) return { ok: false, error: "file read aborted" };
       return { ok: false, error: statusOf(cause) === 404 ? "file not found" : errorMessage(cause) };
     }
+  }
+
+  const isLocalHost = createLocalHostDetector(() => bb.sdk.system.config());
+
+  /** Reads only the trailing window over a preview lease via HTTP Range (used for remote hosts when supported). */
+  async function tryReadTailRange(root: Root, target: string, signal?: AbortSignal): Promise<LoadResult | null> {
+    if (signal?.aborted) return { ok: false, error: "file read aborted" };
+    let base: string | null = null;
+    try {
+      base = bb.server.loopbackBaseUrl || null;
+    } catch {
+      base = null;
+    }
+    if (!base) return null;
+    let lease: { baseUrl: string; expiresAtMs: number };
+    try {
+      lease = await leaseRoot(root);
+    } catch {
+      return null;
+    }
+    if (signal?.aborted) return { ok: false, error: "file read aborted" };
+    const url = new URL(`${lease.baseUrl}/${relUrl(root, target)}`, base).href;
+    return readTailRange(url, MAX_TAIL_FILE_BYTES, TAIL_CHARS, TAIL_WINDOW_BYTES, signal);
   }
 
   /**
    * A file for load(): parsed by its extension, raw text, or the end of a growing log. The answer
    * carries the file's hash, so a live card re-reading an unchanged file skips comparing values.
    */
-  async function loadFile(threadId: string, requested: string, raw: boolean, tail = false): Promise<LoadResult> {
-    const file = await readFile(threadId, requested, tail ? MAX_TAIL_FILE_BYTES : MAX_DATA_BYTES);
+  async function loadFile(threadId: string, requested: string, raw: boolean, tail = false, signal?: AbortSignal): Promise<LoadResult> {
+    if (tail) {
+      if (signal?.aborted) return { ok: false, error: "file read aborted" };
+      const where = await resolvePath(threadId, requested);
+      if (!where.ok) return where;
+      if (signal?.aborted) return { ok: false, error: "file read aborted" };
+      if (await isLocalHost(where.root.hostId)) {
+        const local = await readTailLocal(where.root.path, where.target, MAX_TAIL_FILE_BYTES, TAIL_CHARS, TAIL_WINDOW_BYTES, signal);
+        if (local) return local;
+      } else {
+        const ranged = await tryReadTailRange(where.root, where.target, signal);
+        if (ranged) return ranged;
+      }
+      if (signal?.aborted) return { ok: false, error: "file read aborted" };
+      const file = await readFile(threadId, requested, MAX_TAIL_FILE_BYTES, signal);
+      if (!file.ok) return file;
+      if (file.encoding !== "utf8") return { ok: false, error: "not a text file" };
+      const { text, truncated } = tailText(file.content, TAIL_CHARS);
+      return { ok: true, value: { text, size: Buffer.byteLength(file.content), truncated }, ...(file.sha256 ? { fingerprint: file.sha256 } : {}) };
+    }
+    const file = await readFile(threadId, requested, MAX_DATA_BYTES, signal);
     if (!file.ok) return file;
     if (file.encoding !== "utf8") return { ok: false, error: "not a text file" };
     const fingerprint = file.sha256;
     const fp = fingerprint ? { fingerprint } : {};
-    if (tail) {
-      const { text, truncated } = tailText(file.content, TAIL_CHARS);
-      return { ok: true, value: { text, size: Buffer.byteLength(file.content), truncated }, ...fp };
-    }
-    if (raw) return { ok: true, value: file.content.startsWith("﻿") ? file.content.slice(1) : file.content, ...fp };
+    if (raw) return { ok: true, value: file.content.startsWith("\uFEFF") ? file.content.slice(1) : file.content, ...fp };
     const parsed = parseDataFile(requested, file.content);
     return parsed.ok ? { ...parsed, ...fp } : parsed;
   }

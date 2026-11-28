@@ -10,6 +10,7 @@ import { isPluginSource, loadPluginData, parsePluginSource } from "../core/plugi
 import type { LoadResult } from "../core/program";
 import { readFileSync } from "node:fs";
 import { isReactApp } from "../core/react-kit-meta";
+import { FILE_LOAD_CONCURRENCY, runBoundedFileLoads, type FileLoadTask } from "../server-loads";
 import { chunkDir } from "./chunks";
 import type { Files } from "./files";
 
@@ -30,9 +31,19 @@ export const pendingLoad = () => new Promise<LoadResult>(() => undefined);
 
 type Compiler = { compileApp(s: string): { ok: true; code: string } | { ok: false; problems: { message: string; line?: number }[] } };
 
-export function createChecks(deps: { bb: BbPluginApi; files: Files; bbData: { read(threadId: string | null, spec: string): Promise<LoadResult> }; fetch?: typeof fetch; dir?: string }) {
+export function createChecks(deps: {
+  bb: BbPluginApi;
+  files: Files;
+  bbData: { read(threadId: string | null, spec: string): Promise<LoadResult> };
+  fetch?: typeof fetch;
+  dir?: string;
+  fileTimeoutMs?: number;
+  fileConcurrency?: number;
+}) {
   const { bb, files, bbData } = deps;
   const doFetch = deps.fetch ?? fetch;
+  const fileTimeoutMs = deps.fileTimeoutMs ?? SOURCE_TIMEOUT_MS;
+  const fileConcurrency = deps.fileConcurrency ?? FILE_LOAD_CONCURRENCY;
   let compiler: Promise<Compiler | null> | null = null;
 
   /** The iris-react compiler chunk, loaded once: the manifest is read and the module imported on first use. */
@@ -83,14 +94,15 @@ export function createChecks(deps: { bb: BbPluginApi; files: Files; bbData: { re
   }
 
   /**
-   * The sources a card asks for, read here as the card reads them, all at once: files through the
-   * thread's roots, bb data and plugin feeds at most SOURCE_TIMEOUT_MS each. A feed that doesn't
+   * The sources a card asks for, read here as the card reads them: bb data, plugin feeds, and
+   * bounded-concurrency file loads (at most SOURCE_TIMEOUT_MS each). A file or feed that doesn't
    * answer in time is aborted and named in `live`.
    */
   async function readLoads(asked: Iterable<string>, threadId: string | null): Promise<{ preloaded: Map<string, LoadResult>; live: string[] }> {
     const preloaded = new Map<string, LoadResult>();
     const live: string[] = [];
     const reads: Promise<void>[] = [];
+    const fileTasks: FileLoadTask[] = [];
     for (const key of new Set(asked)) {
       const raw = key.startsWith("raw:");
       const tail = key.startsWith("tail:");
@@ -121,7 +133,22 @@ export function createChecks(deps: { bb: BbPluginApi; files: Files; bbData: { re
         );
         continue;
       }
-      reads.push((threadId ? files.loadFile(threadId, p, raw, tail) : Promise.resolve<LoadResult>({ ok: false, error: "no thread to read files from" })).then((r) => void preloaded.set(key, r)));
+      if (!threadId) {
+        preloaded.set(key, { ok: false, error: "no thread to read files from" });
+        continue;
+      }
+      fileTasks.push({ key, path: p, raw, tail });
+    }
+    if (fileTasks.length && threadId) {
+      reads.push(
+        runBoundedFileLoads(
+          fileTasks,
+          (task, signal) => files.loadFile(threadId, task.path, task.raw, task.tail, signal),
+          preloaded,
+          live,
+          { concurrency: fileConcurrency, timeoutMs: fileTimeoutMs },
+        ),
+      );
     }
     await Promise.all(reads);
     return { preloaded, live };

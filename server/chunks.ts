@@ -111,9 +111,32 @@ export function createChunkStore(dir: string, maxBytes = 24 * 1024 * 1024) {
   };
 }
 
-/** What a client accepts, in order of preference. */
+/** What a client accepts, in order of preference (respecting RFC 9110 q-values). */
 export function pickEncoding(acceptEncoding: string): Encoding {
-  return /\bbr\b/.test(acceptEncoding) ? "br" : /\bgzip\b/.test(acceptEncoding) ? "gzip" : null;
+  let br: number | undefined;
+  let gzip: number | undefined;
+  let star: number | undefined;
+  for (const part of acceptEncoding.split(",")) {
+    const tokens = part.trim().split(";").map((s) => s.trim());
+    const coding = tokens[0]?.toLowerCase();
+    if (!coding) continue;
+    let q = 1;
+    for (let i = 1; i < tokens.length; i++) {
+      const m = /^q\s*=\s*(.+)$/i.exec(tokens[i]);
+      if (m) {
+        const parsed = Number(m[1].trim());
+        q = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0;
+        break;
+      }
+    }
+    if (coding === "br") br = Math.max(br ?? 0, q);
+    else if (coding === "gzip") gzip = Math.max(gzip ?? 0, q);
+    else if (coding === "*") star = Math.max(star ?? 0, q);
+  }
+  const brQ = br ?? star ?? 0;
+  const gzipQ = gzip ?? star ?? 0;
+  if (brQ <= 0 && gzipQ <= 0) return null;
+  return brQ >= gzipQ ? "br" : "gzip";
 }
 
 export function serveChunks(bb: BbPluginApi, dir: string | undefined = chunkDir()) {

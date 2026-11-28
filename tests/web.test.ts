@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 import { allowedHost, normalizeQuery, photoWidth, plainText, readCommons, readNominatim, readPhoton, tileUrl, USER_AGENT } from "../core/web";
-import { WEB_MIGRATIONS, createWebSource } from "../web-source";
+import { WEB_MIGRATIONS, Gate, createWebSource } from "../web-source";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
 
@@ -197,5 +197,228 @@ describe("web source", () => {
     });
     expect(await web.photo("none", 800)).toMatchObject({ ok: false, code: "not_found" });
     expect(await web.photo("lighthouse", 800)).toMatchObject({ ok: false, error: expect.stringContaining("image/svg+xml") });
+  });
+
+  it("bounds geocode total time with an overall deadline and returns partial results without caching aborted misses", async () => {
+    const db = new Database(":memory:");
+    for (const s of WEB_MIGRATIONS) db.exec(s);
+    let abortedFetches = 0;
+    const called: string[] = [];
+    const slowFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = String(url);
+      called.push(u);
+      if (u.includes("q=zagreb")) {
+        return json({ features: [{ geometry: { coordinates: [15.98, 45.81] }, properties: { name: "Zagreb", country: "Croatia" } }] }, "application/geo+json")();
+      }
+      // Hang until aborted by the overall geocode deadline.
+      return await new Promise<Response>((_, reject) => {
+        const onAbort = () => {
+          abortedFetches++;
+          reject(new DOMException("aborted", "AbortError"));
+        };
+        if (init?.signal?.aborted) return onAbort();
+        init?.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    }) as typeof fetch;
+
+    // Deadline > Photon's 250 ms gap so SlowOne enters fetch and gets aborted in flight,
+    // while SlowTwo and SlowThree are never fetched at all.
+    const web = createWebSource({ db, enabled: () => true, fetch: slowFetch, requestTimeoutMs: 5_000, geocodeDeadlineMs: 400 });
+    const started = Date.now();
+    const res = await web.geocode(["Zagreb", "SlowOne", "SlowTwo", "SlowThree"]);
+    const elapsed = Date.now() - started;
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.results[0]).toEqual({ lat: 45.81, lng: 15.98, label: "Zagreb, Croatia" });
+    expect(res.results.slice(1)).toEqual([null, null, null]);
+    expect(elapsed).toBeLessThan(1_500);
+    expect(abortedFetches).toBeGreaterThanOrEqual(1);
+    // Later places after the deadline were never fetched.
+    expect(called.some((u) => u.includes("slowthree"))).toBe(false);
+    // Aborted misses must not be stored in SQLite web_cache.
+    const cachedSlow = db.prepare("SELECT key FROM web_cache WHERE key LIKE 'geo:slow%'").all();
+    expect(cachedSlow).toEqual([]);
+  });
+
+  it("aborts during the per-host rate-limit gap when the geocode deadline expires before the next request", async () => {
+    const db = new Database(":memory:");
+    for (const s of WEB_MIGRATIONS) db.exec(s);
+    const called: string[] = [];
+    const fastFetch = (async (url: string | URL | Request) => {
+      called.push(String(url));
+      return json({ features: [{ geometry: { coordinates: [15.98, 45.81] }, properties: { name: "Zagreb", country: "Croatia" } }] }, "application/geo+json")();
+    }) as typeof fetch;
+    // Photon gap is 250 ms; a 100 ms deadline expires during the gap before "Split" ever fetches.
+    const web = createWebSource({ db, enabled: () => true, fetch: fastFetch, geocodeDeadlineMs: 100 });
+    const res = await web.geocode(["Zagreb", "Split"]);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.results[0]).toEqual({ lat: 45.81, lng: 15.98, label: "Zagreb, Croatia" });
+    expect(res.results[1]).toBeNull();
+    expect(called.some((u) => u.includes("split"))).toBe(false);
+  });
+
+  it("propagates caller AbortSignal to geocode immediately", async () => {
+    const db = new Database(":memory:");
+    for (const s of WEB_MIGRATIONS) db.exec(s);
+    const abort = new AbortController();
+    const hangingFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      return await new Promise<Response>((_, reject) => {
+        const onAbort = () => reject(new DOMException("aborted", "AbortError"));
+        if (init?.signal?.aborted) return onAbort();
+        init?.signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    }) as typeof fetch;
+    const web = createWebSource({ db, enabled: () => true, fetch: hangingFetch, requestTimeoutMs: 10_000, geocodeDeadlineMs: 20_000 });
+    setTimeout(() => abort.abort(), 40);
+    const started = Date.now();
+    const res = await web.geocode(["NeverAnswers"], abort.signal);
+    expect(res).toMatchObject({ ok: false, code: "failed" });
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  it("decouples concurrent geocode callers so one aborting does not poison or block the other", async () => {
+    const db = new Database(":memory:");
+    for (const s of WEB_MIGRATIONS) db.exec(s);
+    const resolvers = new Map<string, { resolve: (res: Response) => void; aborted: boolean }>();
+    let fetchCount = 0;
+    const controlledFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      fetchCount++;
+      const q = new URL(String(url)).searchParams.get("q") ?? "";
+      return await new Promise<Response>((resolve, reject) => {
+        const entry = { resolve, aborted: false };
+        resolvers.set(q, entry);
+        init?.signal?.addEventListener(
+          "abort",
+          () => {
+            entry.aborted = true;
+            reject(new DOMException("aborted", "AbortError"));
+          },
+          { once: true },
+        );
+      });
+    }) as typeof fetch;
+
+    const web = createWebSource({ db, enabled: () => true, fetch: controlledFetch, requestTimeoutMs: 10_000, geocodeDeadlineMs: 20_000 });
+
+    // Direction A: Caller 1 starts "Paris", Caller 2 joins; Caller 1 aborts -> Caller 2 still succeeds with 1 upstream fetch.
+    const a1 = new AbortController();
+    const a2 = new AbortController();
+    const p1 = web.geocode(["Paris"], a1.signal);
+    const p2 = web.geocode(["Paris"], a2.signal);
+    await new Promise((r) => setTimeout(r, 15));
+    expect(fetchCount).toBe(1);
+    a1.abort();
+    expect(await p1).toMatchObject({ ok: false, code: "failed" });
+    expect(resolvers.get("paris")?.aborted).toBe(false);
+    resolvers.get("paris")!.resolve(
+      json({ features: [{ geometry: { coordinates: [2.35, 48.85] }, properties: { name: "Paris", country: "France" } }] }, "application/geo+json")(),
+    );
+    expect(await p2).toEqual({ ok: true, results: [{ lat: 48.85, lng: 2.35, label: "Paris, France" }] });
+
+    // Wait past Photon's 250 ms gap so London enters fetch cleanly.
+    await new Promise((r) => setTimeout(r, 270));
+
+    // Direction B: Caller 1 starts "London", Caller 2 joins and aborts -> Caller 2 returns promptly without blocking on Caller 1.
+    const b1 = new AbortController();
+    const b2 = new AbortController();
+    const q1 = web.geocode(["London"], b1.signal);
+    const q2 = web.geocode(["London"], b2.signal);
+    await new Promise((r) => setTimeout(r, 15));
+    const abortAt = Date.now();
+    b2.abort();
+    expect(await q2).toMatchObject({ ok: false, code: "failed" });
+    expect(Date.now() - abortAt).toBeLessThan(200);
+    expect(resolvers.get("london")?.aborted).toBe(false);
+    resolvers.get("london")!.resolve(
+      json({ features: [{ geometry: { coordinates: [-0.12, 51.5] }, properties: { name: "London", country: "United Kingdom" } }] }, "application/geo+json")(),
+    );
+    expect(await q1).toEqual({ ok: true, results: [{ lat: 51.5, lng: -0.12, label: "London, United Kingdom" }] });
+
+    // Direction C: All waiters abort -> underlying fetch aborts immediately.
+    await new Promise((r) => setTimeout(r, 270));
+    const c1 = new AbortController();
+    const c2 = new AbortController();
+    const r1 = web.geocode(["Berlin"], c1.signal);
+    const r2 = web.geocode(["Berlin"], c2.signal);
+    await new Promise((r) => setTimeout(r, 15));
+    c1.abort();
+    expect(resolvers.get("berlin")?.aborted).toBe(false);
+    c2.abort();
+    expect(await r1).toMatchObject({ ok: false, code: "failed" });
+    expect(await r2).toMatchObject({ ok: false, code: "failed" });
+    expect(resolvers.get("berlin")?.aborted).toBe(true);
+  });
+
+  it("does not burn hourly quota or reset Gate.last when aborted during the gap sleep", async () => {
+    const gate = new Gate({ concurrent: 1, gapMs: 120, perHour: 2 }, () => Date.now());
+    const t0 = Date.now();
+    await gate.run(async () => "first");
+
+    // Start a second caller that aborts 30 ms into the 120 ms gap.
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 30);
+    await expect(gate.run(async () => "aborted", abort.signal)).rejects.toThrow("timed out");
+
+    // Third caller should still have its quota slot (perHour: 2) and finish near t0 + 120 ms,
+    // not pushed out by another 120 ms from the aborted caller's exit time.
+    const res = await gate.run(async () => "second");
+    const elapsed = Date.now() - t0;
+    expect(res).toBe("second");
+    expect(elapsed).toBeLessThan(210);
+  });
+
+  it("evicts an aborted sole waiter from geoInflight synchronously so an immediate retry starts a fresh fetch", async () => {
+    const db = new Database(":memory:");
+    for (const s of WEB_MIGRATIONS) db.exec(s);
+    let calls = 0;
+    const splitFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      calls++;
+      if (calls === 1) {
+        return await new Promise<Response>((_, reject) => {
+          const onAbort = () => reject(new DOMException("aborted", "AbortError"));
+          if (init?.signal?.aborted) return onAbort();
+          init?.signal?.addEventListener("abort", onAbort, { once: true });
+        });
+      }
+      return json(
+        { features: [{ geometry: { coordinates: [16.44, 43.51] }, properties: { name: "Split", country: "Croatia" } }] },
+        "application/geo+json",
+      )();
+    }) as typeof fetch;
+
+    const web = createWebSource({ db, enabled: () => true, fetch: splitFetch, requestTimeoutMs: 10_000, geocodeDeadlineMs: 20_000 });
+    const c1 = new AbortController();
+    const first = web.geocode(["Split"], c1.signal);
+    await new Promise((r) => setTimeout(r, 15));
+    expect(calls).toBe(1);
+
+    // Abort sole waiter and immediately start a new geocode in the same tick.
+    c1.abort();
+    const second = web.geocode(["Split"]);
+
+    expect(await first).toMatchObject({ ok: false, code: "failed" });
+    expect(await second).toEqual({ ok: true, results: [{ lat: 43.51, lng: 16.44, label: "Split, Croatia" }] });
+    expect(calls).toBe(2);
+  });
+
+  it("removes an aborted queued waiter from Gate without leaking queued count or slots", async () => {
+    const gate = new Gate({ concurrent: 1, gapMs: 0, perHour: 10 }, Date.now);
+    let releaseFirst!: () => void;
+    const first = gate.run(() => new Promise<string>((r) => (releaseFirst = () => r("first"))));
+    const abortSecond = new AbortController();
+    const second = gate.run(async () => "second", abortSecond.signal);
+    const third = gate.run(async () => "third");
+    expect(gate.load).toEqual({ running: 1, queued: 2 });
+
+    abortSecond.abort();
+    await expect(second).rejects.toThrow("timed out");
+    expect(gate.load).toEqual({ running: 1, queued: 1 });
+
+    releaseFirst();
+    expect(await first).toBe("first");
+    expect(await third).toBe("third");
+    expect(gate.load).toEqual({ running: 0, queued: 0 });
   });
 });

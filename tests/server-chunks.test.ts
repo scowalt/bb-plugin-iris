@@ -33,6 +33,14 @@ describe("chunk types", () => {
     expect(pickEncoding("gzip, deflate, br")).toBe("br");
     expect(pickEncoding("gzip")).toBe("gzip");
     expect(pickEncoding("")).toBeNull();
+    expect(pickEncoding("br;q=0")).toBeNull();
+    expect(pickEncoding("br;q=0, gzip")).toBe("gzip");
+    expect(pickEncoding("br;q=0.000, gzip;q=1.0")).toBe("gzip");
+    expect(pickEncoding("br;q=0, *")).toBe("gzip");
+    expect(pickEncoding("*;q=0")).toBeNull();
+    expect(pickEncoding("gzip;q=1, br;q=0.5")).toBe("gzip");
+    expect(pickEncoding("gzip;q=0, br;q=0.5")).toBe("br");
+    expect(pickEncoding("x-br, notgzip")).toBeNull();
   });
   it("finds the committed dist/chunks from the server folder", () => {
     expect(chunkDir()).toMatch(/dist[/\\]chunks$/);

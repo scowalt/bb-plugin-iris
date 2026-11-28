@@ -47,6 +47,7 @@ const TTL = { tile: 7 * DAY, geo: 90 * DAY, geoMiss: DAY, photo: 30 * DAY, photo
 const CACHE_LIMIT = 96 * 1024 * 1024;
 const CACHE_TARGET = 64 * 1024 * 1024;
 const TIMEOUT_MS = 10_000;
+export const GEOCODE_DEADLINE_MS = 20_000;
 const LIMITS = {
   tile: 512 * 1024,
   geo: 256 * 1024,
@@ -74,12 +75,28 @@ export class WebError extends Error {
   }
 }
 
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  if (signal?.aborted) return Promise.reject(new WebError("request timed out"));
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new WebError("request timed out"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /** How many requests may wait for one host before new ones are turned away. */
 export const MAX_QUEUED = 64;
 
 export class Gate {
   private running = 0;
-  private last = 0;
+  private last = -Infinity;
   private queue: (() => void)[] = [];
   private window: number[] = [];
   constructor(
@@ -90,23 +107,53 @@ export class Gate {
   get load(): { running: number; queued: number } {
     return { running: this.running, queued: this.queue.length };
   }
-  async run<T>(job: () => Promise<T>): Promise<T> {
-    const t = this.now();
+  private pruneWindow(t: number): void {
     while (this.window.length && t - this.window[0] >= 3_600_000) this.window.shift();
+  }
+  async run<T>(job: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) throw new WebError("request timed out");
+    const t = this.now();
+    this.pruneWindow(t);
     if (this.window.length >= this.rule.perHour) throw new WebError("Iris has made its hourly share of requests to this service; try again later", "busy");
     if (this.running >= this.rule.concurrent && this.queue.length >= MAX_QUEUED) throw new WebError("Iris has too many requests waiting for this service; try again in a moment", "busy");
-    this.window.push(t);
     // A woken waiter checks again: another caller may have taken the free slot first. It then waits
     // at the front, so an old request never starves behind newer ones.
-    for (let woken = false; this.running >= this.rule.concurrent; woken = true) await new Promise<void>((resolve) => (woken ? this.queue.unshift(resolve) : this.queue.push(resolve)));
+    for (let woken = false; this.running >= this.rule.concurrent; woken = true) {
+      if (signal?.aborted) throw new WebError("request timed out");
+      await new Promise<void>((resolve, reject) => {
+        const entry = () => {
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
+        };
+        const onAbort = () => {
+          const i = this.queue.indexOf(entry);
+          if (i >= 0) this.queue.splice(i, 1);
+          reject(new WebError("request timed out"));
+        };
+        if (woken) this.queue.unshift(entry);
+        else this.queue.push(entry);
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
+      if (signal?.aborted) {
+        if (this.running < this.rule.concurrent) this.queue.shift()?.();
+        throw new WebError("request timed out");
+      }
+    }
     this.running++;
+    let ran = false;
     try {
       const wait = this.last + this.rule.gapMs - this.now();
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      this.last = this.now();
+      if (wait > 0) await sleepAbortable(wait, signal);
+      if (signal?.aborted) throw new WebError("request timed out");
+      const start = this.now();
+      this.pruneWindow(start);
+      if (this.window.length >= this.rule.perHour) throw new WebError("Iris has made its hourly share of requests to this service; try again later", "busy");
+      this.window.push(start);
+      this.last = start;
+      ran = true;
       return await job();
     } finally {
-      this.last = this.now();
+      if (ran) this.last = this.now();
       this.running--;
       this.queue.shift()?.();
     }
@@ -118,6 +165,8 @@ export interface WebSourceOptions {
   enabled: () => boolean;
   fetch?: typeof fetch;
   now?: () => number;
+  requestTimeoutMs?: number;
+  geocodeDeadlineMs?: number;
 }
 
 interface Row {
@@ -131,6 +180,8 @@ export function createWebSource(opts: WebSourceOptions) {
   const { db, enabled } = opts;
   const doFetch = opts.fetch ?? fetch;
   const now = opts.now ?? Date.now;
+  const requestTimeoutMs = opts.requestTimeoutMs ?? TIMEOUT_MS;
+  const geocodeDeadlineMs = opts.geocodeDeadlineMs ?? GEOCODE_DEADLINE_MS;
   const gates = new Map<WebHost, Gate>();
   const inflight = new Map<string, Promise<unknown>>();
   const getRow = db.prepare<[string], Row>("SELECT body, meta, fetched_at, used_at FROM web_cache WHERE key = ?");
@@ -190,39 +241,52 @@ export function createWebSource(opts: WebSourceOptions) {
   }
 
   /** The only way out to the web: allowlisted host, no redirects, checked type, capped size. */
-  async function get(url: string, accept: string[], maxBytes: number): Promise<{ body: Buffer; type: string }> {
+  async function get(url: string, accept: string[], maxBytes: number, outerSignal?: AbortSignal): Promise<{ body: Buffer; type: string }> {
     const host = allowedHost(url);
     if (!host) throw new WebError("not an allowed host", "invalid");
     let gate = gates.get(host);
     if (!gate) gates.set(host, (gate = new Gate(HOST_RULES[host], now)));
     return gate.run(async () => {
-      const signal = AbortSignal.timeout(TIMEOUT_MS);
+      const timeoutSignal = AbortSignal.timeout(requestTimeoutMs);
+      const signal = outerSignal ? AbortSignal.any([timeoutSignal, outerSignal]) : timeoutSignal;
+      if (signal.aborted) throw new WebError(`${host} did not answer in time`);
       let res: Response;
       try {
         res = await doFetch(url, { headers: { "user-agent": USER_AGENT, accept: accept.join(", ") }, redirect: "manual", signal });
       } catch {
         throw new WebError(signal.aborted ? `${host} did not answer in time` : `${host} could not be reached`);
       }
-      if (res.status >= 300 && res.status < 400) throw new WebError(`${host} redirected; Iris does not follow redirects`);
-      if (res.status === 429) throw new WebError(`${host} asked Iris to slow down`, "busy");
-      if (!res.ok) throw new WebError(`${host} answered ${res.status}`);
-      const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-      if (!accept.includes(type)) throw new WebError(`${host} sent ${type || "an unknown type"}`);
-      const declared = Number(res.headers.get("content-length"));
-      if (Number.isFinite(declared) && declared > maxBytes) throw new WebError(`${host} sent more than ${Math.round(maxBytes / 1024)} KB`);
-      // The body streams under the same timeout: a host that stalls mid-answer is a WebError too.
-      try {
-        const body = await readCapped(res, maxBytes, host);
-        return { body, type };
-      } catch (cause) {
-        if (cause instanceof WebError) throw cause;
-        throw new WebError(signal.aborted ? `${host} did not answer in time` : `${host} stopped mid-answer`);
+      const dropBody = () => void res.body?.cancel().catch(() => undefined);
+      if (res.status >= 300 && res.status < 400) {
+        dropBody();
+        throw new WebError(`${host} redirected; Iris does not follow redirects`);
       }
-    });
+      if (res.status === 429) {
+        dropBody();
+        throw new WebError(`${host} asked Iris to slow down`, "busy");
+      }
+      if (!res.ok) {
+        dropBody();
+        throw new WebError(`${host} answered ${res.status}`);
+      }
+      const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+      if (!accept.includes(type)) {
+        dropBody();
+        throw new WebError(`${host} sent ${type || "an unknown type"}`);
+      }
+      const declared = Number(res.headers.get("content-length"));
+      if (Number.isFinite(declared) && declared > maxBytes) {
+        dropBody();
+        throw new WebError(`${host} sent more than ${Math.round(maxBytes / 1024)} KB`);
+      }
+      // The body streams under the same timeout: a host that stalls mid-answer is a WebError too.
+      const body = await readCapped(res, maxBytes, host, signal);
+      return { body, type };
+    }, outerSignal);
   }
 
-  async function getJson(url: string, maxBytes: number): Promise<unknown> {
-    const { body } = await get(url, ["application/json", "application/geo+json"], maxBytes);
+  async function getJson(url: string, maxBytes: number, signal?: AbortSignal): Promise<unknown> {
+    const { body } = await get(url, ["application/json", "application/geo+json"], maxBytes, signal);
     try {
       return JSON.parse(body.toString("utf8"));
     } catch {
@@ -252,33 +316,102 @@ export function createWebSource(opts: WebSourceOptions) {
     }
   }
 
-  async function lookupPlace(q: string): Promise<GeoHit | null> {
-    const key = `geo:${q}`;
-    const row = cached(key, (r) => (r.meta === "null" ? TTL.geoMiss : TTL.geo));
-    if (row) return row.meta ? (JSON.parse(row.meta) as GeoHit | null) : null;
-    return once(key, async () => {
-      let hit: GeoHit | null = null;
-      let answered = false;
-      let lastError: unknown = null;
-      for (const [build, read] of [
-        [photonUrl, readPhoton],
-        [nominatimUrl, readNominatim],
-      ] as const) {
-        try {
-          hit = read(await getJson(build(q), LIMITS.geo));
-          answered = true;
-          if (hit) break;
-        } catch (cause) {
-          lastError = cause;
-        }
-      }
-      if (!answered) throw lastError ?? new WebError("place search failed");
-      store(key, "geo", null, hit);
-      return hit;
+  interface SharedGeo {
+    promise: Promise<GeoHit | null>;
+    abort: AbortController;
+    waiters: number;
+  }
+  const geoInflight = new Map<string, SharedGeo>();
+
+  function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (!signal) return promise;
+    if (signal.aborted) return Promise.reject(new WebError("place search timed out"));
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = () => reject(new WebError("place search timed out"));
+      signal.addEventListener("abort", onAbort, { once: true });
+      promise.then(
+        (v) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(v);
+        },
+        (e) => {
+          signal.removeEventListener("abort", onAbort);
+          reject(e);
+        },
+      );
     });
   }
 
-  async function geocode(queries: string[]): Promise<GeocodeResult> {
+  function cachedPlace(q: string): { hit: true; value: GeoHit | null } | { hit: false } {
+    const key = `geo:${q}`;
+    const row = cached(key, (r) => (r.meta === "null" ? TTL.geoMiss : TTL.geo));
+    if (!row) return { hit: false };
+    return { hit: true, value: row.meta ? (JSON.parse(row.meta) as GeoHit | null) : null };
+  }
+
+  async function lookupPlace(q: string, signal?: AbortSignal): Promise<GeoHit | null> {
+    const c = cachedPlace(q);
+    if (c.hit) return c.value;
+    if (signal?.aborted) throw new WebError("place search timed out");
+    const key = `geo:${q}`;
+    let shared = geoInflight.get(key);
+    if (!shared || shared.abort.signal.aborted) {
+      const abort = new AbortController();
+      const promise = (async () => {
+        let hit: GeoHit | null = null;
+        let answered = false;
+        let lastError: unknown = null;
+        for (const [build, read] of [
+          [photonUrl, readPhoton],
+          [nominatimUrl, readNominatim],
+        ] as const) {
+          if (abort.signal.aborted) {
+            lastError = new WebError("place search timed out");
+            break;
+          }
+          try {
+            hit = read(await getJson(build(q), LIMITS.geo, abort.signal));
+            answered = true;
+            if (hit) break;
+          } catch (cause) {
+            lastError = cause;
+            if (abort.signal.aborted) break;
+          }
+        }
+        if (!answered || (hit === null && abort.signal.aborted)) throw lastError ?? new WebError("place search failed");
+        store(key, "geo", null, hit);
+        return hit;
+      })().finally(() => {
+        if (geoInflight.get(key)?.promise === promise) geoInflight.delete(key);
+      });
+      // Avoid unhandled rejection if all waiters abort before the shared job finishes rejecting.
+      promise.catch(() => undefined);
+      shared = { promise, abort, waiters: 0 };
+      geoInflight.set(key, shared);
+    }
+
+    shared.waiters++;
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      shared.waiters--;
+      if (shared.waiters <= 0) {
+        if (geoInflight.get(key) === shared) geoInflight.delete(key);
+        shared.abort.abort();
+      }
+    };
+    const onCallerAbort = () => release();
+    signal?.addEventListener("abort", onCallerAbort, { once: true });
+    try {
+      return await awaitWithSignal(shared.promise, signal);
+    } finally {
+      signal?.removeEventListener("abort", onCallerAbort);
+      release();
+    }
+  }
+
+  async function geocode(queries: string[], outerSignal?: AbortSignal): Promise<GeocodeResult> {
     if (!enabled()) return webFailure("off", LOOKUPS_OFF);
     if (queries.length > MAX_QUERIES) return webFailure("invalid", `at most ${MAX_QUERIES} places per card`);
     const normal = queries.map(normalizeQuery);
@@ -286,14 +419,43 @@ export function createWebSource(opts: WebSourceOptions) {
     let lastError: unknown = null;
     const unique = [...new Set(normal.filter((q): q is string => q !== null))];
     const found = new Map<string, GeoHit | null>();
-    // One at a time: the providers ask for it, and the cache makes repeats free.
+    const uncached: string[] = [];
+
+    // Serve every cached place up front so partial results include all cache hits even if live misses hit the deadline.
     for (const q of unique) {
+      const c = cachedPlace(q);
+      if (c.hit) found.set(q, c.value);
+      else uncached.push(q);
+    }
+
+    if (uncached.length) {
+      const deadline = new AbortController();
+      const onOuterAbort = () => deadline.abort();
+      if (outerSignal) {
+        if (outerSignal.aborted) deadline.abort();
+        else outerSignal.addEventListener("abort", onOuterAbort, { once: true });
+      }
+      const timer = setTimeout(() => deadline.abort(), geocodeDeadlineMs);
       try {
-        found.set(q, await lookupPlace(q));
-      } catch (cause) {
-        errors++;
-        lastError = cause;
-        found.set(q, null);
+        // One at a time: the providers ask for it, and the deadline bounds the whole batch.
+        for (const q of uncached) {
+          if (deadline.signal.aborted) {
+            errors++;
+            lastError ??= new WebError("place search timed out");
+            found.set(q, null);
+            continue;
+          }
+          try {
+            found.set(q, await lookupPlace(q, deadline.signal));
+          } catch (cause) {
+            errors++;
+            lastError = cause;
+            found.set(q, null);
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+        outerSignal?.removeEventListener("abort", onOuterAbort);
       }
     }
     if (unique.length && errors === unique.length) return failed(lastError);
@@ -333,20 +495,34 @@ export function createWebSource(opts: WebSourceOptions) {
   return { tile, geocode, photo };
 }
 
-async function readCapped(res: Response, maxBytes: number, host: string): Promise<Buffer> {
+async function readCapped(res: Response, maxBytes: number, host: string, signal?: AbortSignal): Promise<Buffer> {
   if (!res.body) return Buffer.alloc(0);
+  if (signal?.aborted) throw new WebError(`${host} did not answer in time`);
   const reader = res.body.getReader();
+  const onAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
   const parts: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw new WebError(`${host} sent more than ${Math.round(maxBytes / 1024)} KB`);
+  try {
+    for (;;) {
+      if (signal?.aborted) throw new WebError(`${host} did not answer in time`);
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new WebError(`${host} sent more than ${Math.round(maxBytes / 1024)} KB`);
+      }
+      parts.push(value);
     }
-    parts.push(value);
+    if (signal?.aborted) throw new WebError(`${host} did not answer in time`);
+    return Buffer.concat(parts);
+  } catch (cause) {
+    if (cause instanceof WebError) throw cause;
+    throw new WebError(signal?.aborted ? `${host} did not answer in time` : `${host} stopped mid-answer`);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
   }
-  return Buffer.concat(parts);
 }

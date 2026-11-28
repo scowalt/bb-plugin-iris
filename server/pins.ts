@@ -13,7 +13,8 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { formatReport, loadRequests } from "../core/check";
 import { ALERT_STEP_BUDGET, alertSyntaxError, checkAlert } from "../core/pin-alerts";
 import { MAX_ALERT_WHEN, MAX_PINS, MAX_PIN_SOURCE, type Pin, type PinBy, type PinnedThread, alertText, cardFromFile, cardTitle, needsAttention, newestPinnedFirst, normalizePins, pinId, removePin, stepAlert, upsertPin, validPinId } from "../core/pins";
-import { KeyedQueue, MAX_KV_BYTES, eachLimited, jsonBytes } from "./cache";
+import { PinAlertIndex, runPinAlertTick, syncArchivedThread, syncUnarchivedThread } from "../pin-alert-index";
+import { KeyedQueue, MAX_KV_BYTES, jsonBytes } from "./cache";
 import type { Checks } from "./checks";
 import type { Files } from "./files";
 
@@ -34,9 +35,9 @@ export function createPins(deps: { bb: BbPluginApi; files: Files; checks: Checks
   const now = deps.now ?? Date.now;
   const kv = bb.storage.kv;
   const locks = new KeyedQueue();
-  /** Threads whose pins carry an alert, so the 30 s round reads nothing when none do. */
-  const alerting = new Set<string>();
-  let scanned: Promise<void> | null = null;
+  /** Threads whose pins carry an alert, kept current across pins and thread lifecycle events. */
+  const alertIndex = new PinAlertIndex();
+  let seedInflight: Promise<PinnedThread[]> | null = null;
 
   /** One change at a time per thread, so two quick pins never overwrite each other. */
   const withPins = <T>(threadId: string, fn: () => Promise<T>): Promise<T> => locks.run(threadId, fn);
@@ -57,10 +58,23 @@ export function createPins(deps: { bb: BbPluginApi; files: Files; checks: Checks
     if (pins.length) await kv.set(pinsKey(threadId), row);
     else await kv.delete(pinsKey(threadId));
     await kv.delete(legacyPinKey(threadId));
-    if (pins.some((p) => p.alert)) alerting.add(threadId);
-    else alerting.delete(threadId);
+    alertIndex.sync(threadId, pins);
     bb.realtime.publish("iris-pins", { threadId });
   }
+
+  const removeAlertThread = (threadId: string) => syncArchivedThread({ index: alertIndex, threadId, withLock: withPins });
+  bb.events?.on("thread.archived", ({ thread }) => removeAlertThread(thread.id));
+  bb.events?.on("thread.deleted", ({ thread }) => removeAlertThread(thread.id));
+  bb.events?.on("thread.unarchived", async ({ thread }) => {
+    await syncUnarchivedThread({
+      index: alertIndex,
+      threadId: thread.id,
+      title: thread.title?.trim() || thread.titleFallback?.trim() || undefined,
+      withLock: withPins,
+      readPins,
+      onError: (id, e) => bb.log.warn(`pin alerts unarchive for ${id}: ${e instanceof Error ? e.message : String(e)}`),
+    });
+  });
 
   async function pinCard(threadId: string, input: PinInput): Promise<PinResult> {
     if (Boolean(input.source) === Boolean(input.file)) return { ok: false, error: "give the card's source or a file holding it, not both" };
@@ -132,7 +146,7 @@ export function createPins(deps: { bb: BbPluginApi; files: Files; checks: Checks
     const pins = await readPins(threadId);
     const withAlerts = pins.filter((p) => p.alert);
     if (!withAlerts.length) {
-      alerting.delete(threadId);
+      alertIndex.remove(threadId);
       return;
     }
     // A thread's pins are decided together, so one slow source costs one wait, not one per pin.
@@ -169,22 +183,12 @@ export function createPins(deps: { bb: BbPluginApi; files: Files; checks: Checks
     return [...new Set(keys.map((k) => k.replace(/^state:pins?:/, "")).filter(Boolean))];
   }
 
-  /** Reads which threads have alerts once; from then on writePins keeps the set current. */
-  function scanAlerting(): Promise<void> {
-    scanned ??= (async () => {
-      for (const threadId of await pinnedThreadIds()) if ((await readPins(threadId).catch(() => [] as Pin[])).some((p) => p.alert)) alerting.add(threadId);
-    })().catch((e: unknown) => {
-      scanned = null;
-      throw e;
-    });
-    return scanned;
-  }
-
   /** Titles of open threads among ids; archived and deleted ones are left out. */
-  async function openThreads(ids: string[]): Promise<Map<string, { title: string; projectId: string | null }>> {
+  async function openThreads(ids: string[], strict = false): Promise<Map<string, { title: string; projectId: string | null }>> {
     const out = new Map<string, { title: string; projectId: string | null }>();
     for (let i = 0; i < ids.length; i += 200) {
-      const rows = await bb.sdk.threads.list({ threadIds: ids.slice(i, i + 200), includeHidden: true }).catch(() => []);
+      const call = bb.sdk.threads.list({ threadIds: ids.slice(i, i + 200), includeHidden: true });
+      const rows = strict ? await call : await call.catch(() => []);
       for (const row of rows) {
         if (row.archivedAt !== null || row.deletedAt !== null) continue;
         out.set(row.id, { title: row.title?.trim() || row.titleFallback?.trim() || "Untitled thread", projectId: row.projectId ?? null });
@@ -193,20 +197,44 @@ export function createPins(deps: { bb: BbPluginApi; files: Files; checks: Checks
     return out;
   }
 
+  /** Strict one-time boot scan of open threads with alerting pins; never swallows KV or SDK errors. */
+  function seedAlertingPins(): Promise<PinnedThread[]> {
+    seedInflight ??= (async () => {
+      const ids = await pinnedThreadIds();
+      const withAlerts = (await Promise.all(ids.map(async (threadId) => ({ threadId, pins: await readPins(threadId) })))).filter((t) =>
+        t.pins.some((p) => Boolean(p.alert)),
+      );
+      if (!withAlerts.length) return [];
+      const open = await openThreads(
+        withAlerts.map((t) => t.threadId),
+        true,
+      );
+      const out: PinnedThread[] = [];
+      for (const t of withAlerts) {
+        const row = open.get(t.threadId);
+        if (row) out.push({ threadId: t.threadId, title: row.title, projectId: row.projectId, pins: t.pins });
+      }
+      return out;
+    })().finally(() => {
+      seedInflight = null;
+    });
+    return seedInflight;
+  }
+
   /** One round: the alerting threads (none: nothing is read), at most ALERT_CONCURRENCY at once. */
   async function alertRound(signal?: AbortSignal): Promise<number> {
-    await scanAlerting();
-    if (!alerting.size) return 0;
-    const ids = [...alerting];
-    const open = await openThreads(ids);
-    const due = ids.filter((id) => open.has(id));
-    await eachLimited(
-      due,
-      ALERT_CONCURRENCY,
-      (threadId) => checkThreadAlerts(threadId, open.get(threadId)?.title, signal).catch((e: unknown) => bb.log.warn(`pin alerts for ${threadId}: ${e instanceof Error ? e.message : String(e)}`)),
+    return runPinAlertTick(
+      {
+        index: alertIndex,
+        seedAllPins: seedAlertingPins,
+        listThreads: (threadIds) => bb.sdk.threads.list({ threadIds, includeHidden: true }),
+        checkThread: checkThreadAlerts,
+        concurrency: ALERT_CONCURRENCY,
+        onError: (threadId, e) => bb.log.warn(`pin alerts for ${threadId}: ${e instanceof Error ? e.message : String(e)}`),
+        onSeedError: (e) => bb.log.warn(`pin alerts seed: ${e instanceof Error ? e.message : String(e)}`),
+      },
       signal,
     );
-    return due.length;
   }
 
   function startAlerts() {
@@ -265,7 +293,7 @@ export function createPins(deps: { bb: BbPluginApi; files: Files; checks: Checks
     return newestPinnedFirst(out);
   }
 
-  return { readPins, writePins, pinCard, ackAlerts, unpinCards, allPins, checkThreadAlerts, alertRound, startAlerts, alertingThreads: () => [...alerting] };
+  return { readPins, writePins, pinCard, ackAlerts, unpinCards, allPins, checkThreadAlerts, alertRound, startAlerts, alertingThreads: () => alertIndex.threadIds() };
 }
 
 export type Pins = ReturnType<typeof createPins>;

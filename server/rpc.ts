@@ -38,7 +38,7 @@ export function registerRpc(
   const { files, state, project, bbData, web } = deps;
   type Handlers = Parameters<typeof bb.rpc.register<typeof rpcContract>>[1];
   const handlers: Handlers = {
-      load_file: ({ threadId, path: p, raw, tail }) => files.loadFile(threadId, p, raw === true, tail === true),
+      load_file: ({ threadId, path: p, raw, tail }, ctx) => files.loadFile(threadId, p, raw === true, tail === true, ctx?.experimental_signal),
       bb_data: ({ threadId, spec }) => bbData.read(threadId, spec),
       load_image: ({ threadId, path: p }) => files.loadImage(threadId, p),
       load_model: ({ threadId, path: p }) => files.loadModel(threadId, p),
@@ -76,7 +76,7 @@ export function registerRpc(
       },
       web_status: () => ({ enabled: deps.webLookups() }),
       map_tile: ({ z, x, y }) => web.tile(z, x, y),
-      geocode: ({ queries }) => web.geocode(queries),
+      geocode: ({ queries }, ctx) => web.geocode(queries, ctx?.experimental_signal),
       photo_search: ({ query, width }) => web.photo(query, width),
   };
   bb.rpc.register(rpcContract, ownCallersOnly(bb.pluginId, handlers));

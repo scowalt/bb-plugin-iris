@@ -29,6 +29,9 @@ export interface Fake {
   published: { channel: string; payload: unknown }[];
   configure: ((context: unknown) => { tools: string[]; skills: string[]; instructions?: string }) | null;
   settingsListeners: ((next: Record<string, unknown>, prev: Record<string, unknown>) => void)[];
+  eventListeners: Map<string, ((payload: unknown) => unknown)[]>;
+  /** Deliver a fake bb lifecycle event (e.g. "thread.archived") and await its listeners. */
+  emit(event: string, payload: unknown): Promise<void>;
   /** Replace an sdk method: path like "threads.get". */
   override(method: string, fn: (args: never) => unknown): void;
 }
@@ -58,6 +61,7 @@ export function fakeBb(opts: { pluginId?: string; settings?: Record<string, unkn
   const services: Fake["services"] = new Map();
   const published: Fake["published"] = [];
   const settingsListeners: Fake["settingsListeners"] = [];
+  const eventListeners: Fake["eventListeners"] = new Map();
   const fake = { configure: null } as { configure: Fake["configure"] };
 
   const notFound = () => Object.assign(new Error("not found"), { status: 404 });
@@ -110,7 +114,7 @@ export function fakeBb(opts: { pluginId?: string; settings?: Record<string, unkn
     },
     plugins: { callRpc: async () => ({}), list: async () => [] },
     terminals: { list: async () => ({ sessions: [] }), output: async () => ({ chunks: [] }) },
-    system: { usageLimits: async () => ({}) },
+    system: { usageLimits: async () => ({}), config: async () => ({ primaryHostId: "host_local" }) },
     hosts: { list: async () => [] },
     environments: { list: async () => [] },
   };
@@ -161,6 +165,13 @@ export function fakeBb(opts: { pluginId?: string; settings?: Record<string, unkn
     log: { info: () => undefined, warn: () => undefined },
     background: { service: (name: string, s: { start(signal: AbortSignal): Promise<void> }) => void services.set(name, s) },
     realtime: { publish: (channel: string, payload: unknown) => void published.push({ channel, payload }) },
+    events: {
+      on: (event: string, fn: (payload: unknown) => unknown) => {
+        const list = eventListeners.get(event) ?? [];
+        list.push(fn);
+        eventListeners.set(event, list);
+      },
+    },
     agents: {
       registerTool: (t: Fake["tools"] extends Map<string, infer V> ? V : never) => void tools.set(t.name, t),
       configure: (fn: Fake["configure"]) => void (fake.configure = fn),
@@ -187,6 +198,10 @@ export function fakeBb(opts: { pluginId?: string; settings?: Record<string, unkn
       return fake.configure;
     },
     settingsListeners,
+    eventListeners,
+    async emit(event, payload) {
+      for (const fn of eventListeners.get(event) ?? []) await fn(payload);
+    },
     override(method, fn) {
       const [area, name] = method.split(".");
       sdk[area] ??= {};
