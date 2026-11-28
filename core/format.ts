@@ -27,6 +27,36 @@ export const FORMAT_NAMES = ["number", "integer", "percent", "usd", "eur", "gbp"
 
 const LOCALE = "en-US";
 
+// Intl formatters are expensive to build and cheap to reuse: one per distinct options set.
+const numberFormats = new Map<string, Intl.NumberFormat>();
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+let relativeFormat: Intl.RelativeTimeFormat | null = null;
+
+function numberFormat(opts: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = JSON.stringify(opts);
+  let f = numberFormats.get(key);
+  if (!f) {
+    f = new Intl.NumberFormat(LOCALE, opts);
+    if (numberFormats.size > 200) numberFormats.clear();
+    numberFormats.set(key, f);
+  }
+  return f;
+}
+
+function dateFormat(opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify(opts);
+  let f = dateFormats.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(LOCALE, opts);
+    if (dateFormats.size > 200) dateFormats.clear();
+    dateFormats.set(key, f);
+  }
+  return f;
+}
+
+/** String(v), safe for a null-prototype object (groupBy's result), which String() throws on. */
+const asText = (v: unknown): string => (typeof v === "object" && v !== null && Object.getPrototypeOf(v) === null ? "[object Object]" : String(v));
+
 function toNumber(v: unknown): number | null {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   if (typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))) return Number(v);
@@ -46,13 +76,13 @@ function toDate(v: unknown): Date | null {
 /** Formats a value; anything that is not a number (or date) passes through as text. */
 export function formatValue(v: unknown, format: NumberFormat | undefined | null): string {
   if (v == null) return "";
-  if (!format) return typeof v === "number" ? formatNumber(v) : String(v);
+  if (!format) return typeof v === "number" ? formatNumber(v) : asText(v);
   if (typeof format === "string") {
     switch (format) {
       case "number":
         return withNumber(v, (n) => formatNumber(n));
       case "integer":
-        return withNumber(v, (n) => Math.round(n).toLocaleString(LOCALE));
+        return withNumber(v, (n) => numberFormat({}).format(Math.round(n)));
       case "percent":
         return withNumber(v, (n) => formatPercent(n));
       case "usd":
@@ -65,18 +95,18 @@ export function formatValue(v: unknown, format: NumberFormat | undefined | null)
       case "ms":
         return withNumber(v, formatDuration);
       case "compact":
-        return withNumber(v, (n) => new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: 1 }).format(n));
+        return withNumber(v, (n) => numberFormat({ notation: "compact", maximumFractionDigits: 1 }).format(n));
       case "date":
       case "datetime":
       case "time":
       case "relative":
         return formatDate(v, format === "date" ? "medium" : format);
     }
-    return String(v);
+    return asText(v);
   }
   switch (format.style) {
     case "number":
-      return withNumber(v, (n) => n.toLocaleString(LOCALE, decimals(format.decimals)));
+      return withNumber(v, (n) => numberFormat(decimals(format.decimals)).format(n));
     case "percent":
       return withNumber(v, (n) => formatPercent(n, format.decimals));
     case "currency":
@@ -90,13 +120,13 @@ const decimals = (d?: number) => (d == null ? { maximumFractionDigits: 2 } : { m
 
 function withNumber(v: unknown, f: (n: number) => string): string {
   const n = toNumber(v);
-  return n === null ? String(v) : f(n);
+  return n === null ? asText(v) : f(n);
 }
 
 export function formatNumber(n: number): string {
   const abs = Math.abs(n);
   const max = abs >= 1000 ? 0 : abs >= 100 ? 1 : 2;
-  return n.toLocaleString(LOCALE, { maximumFractionDigits: max });
+  return numberFormat({ maximumFractionDigits: max }).format(n);
 }
 
 /** 0.42 and 42 both read as 42%: values above 1 are taken as already in percent. */
@@ -106,21 +136,21 @@ function formatPercent(n: number, d?: number): string {
   // 99.6% must never read as 100%, nor 0.04% as 0%: without set decimals, add up to two until it can't.
   const at = (k: number) => Math.round(value * 10 ** k) / 10 ** k;
   if (d == null) while (digits < 2 && value !== 100 && value !== 0 && (Math.abs(at(digits)) === 100 || at(digits) === 0)) digits += 1;
-  return `${value.toLocaleString(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+  return `${numberFormat({ minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value)}%`;
 }
 
 function formatCurrency(n: number, currency: string, d?: number): string {
   try {
     // Cents only when the amount has them: "$29", "$348", "$3,549.60".
     const whole = Number.isInteger(n);
-    return new Intl.NumberFormat(LOCALE, {
+    return numberFormat({
       style: "currency",
       currency,
       minimumFractionDigits: d ?? (whole ? 0 : 2),
       maximumFractionDigits: d ?? (whole ? 0 : 2),
     }).format(n);
   } catch {
-    return `${n.toLocaleString(LOCALE)} ${currency}`;
+    return `${numberFormat({}).format(n)} ${currency}`;
   }
 }
 
@@ -150,7 +180,7 @@ export function formatDuration(ms: number): string {
 
 function formatDate(v: unknown, style: string): string {
   const d = toDate(v);
-  if (!d) return String(v);
+  if (!d) return asText(v);
   if (style === "relative") return relative(d);
   const opts: Intl.DateTimeFormatOptions =
     style === "short"
@@ -164,13 +194,15 @@ function formatDate(v: unknown, style: string): string {
             : { year: "numeric", month: "short", day: "numeric" };
   // A plain yyyy-mm-dd is a calendar day, not midnight UTC.
   if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) opts.timeZone = "UTC";
-  return d.toLocaleString(LOCALE, opts);
+  // Date#toLocaleString read an invalid date as "Invalid Date"; a DateTimeFormat throws on it.
+  if (Number.isNaN(d.getTime())) return "Invalid Date";
+  return dateFormat(opts).format(d);
 }
 
 function relative(d: Date): string {
   const diff = (d.getTime() - Date.now()) / 1000;
   const abs = Math.abs(diff);
-  const rtf = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
+  const rtf = (relativeFormat ??= new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" }));
   if (abs < 45) return "just now";
   if (abs < 3600) return rtf.format(Math.round(diff / 60), "minute");
   if (abs < 86_400) return rtf.format(Math.round(diff / 3600), "hour");

@@ -8,14 +8,19 @@
 
 import type { Attr, ElementNode, Expr, Node, ObjProp, Param, ParseIssue, ParseResult, SpreadExpr, Stmt } from "./ast";
 
-import { RAW_TAGS } from "./catalog";
+import { RAW_TAGS } from "./catalog/runtime";
 
-/** Elements whose content is read verbatim (Mermaid, code, patches, logs, plus Markdown and Math). */
-export const RAW_TEXT_ELEMENTS = new Set([...RAW_TAGS, "Markdown", "Math", "Html"]);
+/**
+ * Elements whose content is read verbatim (Mermaid, code, patches, logs, plus Math). Markdown is an
+ * alias of Text, so its {expressions} evaluate the way Text's do.
+ */
+export const RAW_TEXT_ELEMENTS = new Set([...RAW_TAGS, "Math", "Html"]);
 
 const MAX_DEPTH = 120;
 
 class Incomplete extends Error {}
+// Streaming input ends early on nearly every parse: one shared signal skips building a stack trace each time.
+const INCOMPLETE = new Incomplete();
 class SyntaxIssue extends Error {
   constructor(
     message: string,
@@ -26,11 +31,37 @@ class SyntaxIssue extends Error {
   }
 }
 
-const isIdStart = (c: string) => /[A-Za-z_$]/.test(c);
-const isIdPart = (c: string) => /[\w$]/.test(c);
-const isTagStart = (c: string) => /[A-Za-z_]/.test(c);
-const isTagPart = (c: string) => /[\w.-]/.test(c);
-const isAttrPart = (c: string) => /[\w:.-]/.test(c);
+// Character classes by char code: the parser runs on every streamed chunk, so no regex per character.
+const isLetter = (k: number) => (k >= 97 && k <= 122) || (k >= 65 && k <= 90);
+const isDigit = (k: number) => k >= 48 && k <= 57;
+/** [\w] */
+const isWord = (k: number) => isLetter(k) || isDigit(k) || k === 95;
+const code = (c: string) => c.charCodeAt(0);
+const isIdStart = (c: string) => {
+  const k = code(c);
+  return isLetter(k) || k === 95 || k === 36;
+};
+const isIdPart = (c: string) => {
+  const k = code(c);
+  return isWord(k) || k === 36;
+};
+const isTagStart = (c: string) => {
+  const k = code(c);
+  return isLetter(k) || k === 95;
+};
+const isTagPart = (c: string) => {
+  const k = code(c);
+  return isWord(k) || k === 46 || k === 45;
+};
+const isAttrPart = (c: string) => {
+  const k = code(c);
+  return isWord(k) || k === 58 || k === 46 || k === 45;
+};
+/** What /\s/ matches. */
+const isSpace = (k: number) =>
+  k === 32 || (k >= 9 && k <= 13) || k === 0xa0 || k === 0x1680 || (k >= 0x2000 && k <= 0x200a) || k === 0x2028 || k === 0x2029 || k === 0x202f || k === 0x205f || k === 0x3000 || k === 0xfeff;
+// Sticky: matches at lastIndex without copying the rest of the source.
+const NUMBER = /(?:\d[\d_]*)?(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?/y;
 
 export function parse(src: string): ParseResult {
   const p = new Parser(src);
@@ -52,8 +83,14 @@ export function parse(src: string): ParseResult {
 export function parseExpression(src: string): Expr {
   // A trailing newline lets a name or number at the very end count as complete.
   const p = new Parser(`${src}\n`);
-  const e = p.expr();
-  p.ws();
+  let e: Expr;
+  try {
+    e = p.expr();
+    p.ws();
+  } catch (cause) {
+    // Callers keep what this throws (a cache, a message): give them their own error, not the shared signal.
+    throw cause === INCOMPLETE ? new Incomplete() : cause;
+  }
   if (!p.eof()) throw new Error(`Unexpected "${p.s[p.i]}" at ${p.i}`);
   return e;
 }
@@ -81,10 +118,10 @@ class Parser {
     return this.s.startsWith(t, this.i);
   }
   need(n = 1) {
-    if (this.i + n > this.s.length) throw new Incomplete();
+    if (this.i + n > this.s.length) throw INCOMPLETE;
   }
   fail(message: string, start = this.i, end = this.i + 1): never {
-    if (this.eof()) throw new Incomplete();
+    if (this.eof()) throw INCOMPLETE;
     throw new SyntaxIssue(message, start, end);
   }
   eat(t: string): boolean {
@@ -93,7 +130,7 @@ class Parser {
       return true;
     }
     // A token cut in half by the stream is incomplete, not wrong.
-    if (this.s.length - this.i < t.length && t.startsWith(this.s.slice(this.i))) throw new Incomplete();
+    if (this.s.length - this.i < t.length && t.startsWith(this.s.slice(this.i))) throw INCOMPLETE;
     return false;
   }
   expect(t: string, what = `"${t}"`) {
@@ -102,7 +139,8 @@ class Parser {
   /** Skips whitespace and comments inside expressions and tags. */
   ws() {
     for (;;) {
-      while (!this.eof() && /\s/.test(this.peek())) this.i++;
+      while (this.i < this.s.length && isSpace(this.s.charCodeAt(this.i))) this.i++;
+      if (this.s.charCodeAt(this.i) !== 47 /* / */) return;
       if (this.starts("//")) {
         const nl = this.s.indexOf("\n", this.i);
         this.i = nl < 0 ? this.s.length : nl + 1;
@@ -110,7 +148,7 @@ class Parser {
       }
       if (this.starts("/*")) {
         const end = this.s.indexOf("*/", this.i + 2);
-        if (end < 0) throw new Incomplete();
+        if (end < 0) throw INCOMPLETE;
         this.i = end + 2;
         continue;
       }
@@ -130,13 +168,13 @@ class Parser {
   children(out: Node[], parent: ElementNode | null) {
     for (;;) {
       if (this.eof()) {
-        if (parent) throw new Incomplete();
+        if (parent) throw INCOMPLETE;
         return;
       }
       const start = this.i;
       if (this.starts("<!--")) {
         const end = this.s.indexOf("-->", this.i + 4);
-        if (end < 0) throw new Incomplete();
+        if (end < 0) throw INCOMPLETE;
         this.i = end + 3;
         continue;
       }
@@ -146,7 +184,7 @@ class Parser {
           this.closeTag(parent);
           return;
         }
-        if (this.peek(1) === "" ) throw new Incomplete();
+        if (this.peek(1) === "" ) throw INCOMPLETE;
         if (isTagStart(this.peek(1)) || this.peek(1) === ">") {
           this.element(out);
           continue;
@@ -203,8 +241,10 @@ class Parser {
     this.i++; // <
     let name = "";
     if (this.peek() !== ">") {
-      while (!this.eof() && isTagPart(this.peek())) name += this.s[this.i++];
-      if (this.eof()) throw new Incomplete();
+      const from = this.i;
+      while (!this.eof() && isTagPart(this.peek())) this.i++;
+      name = this.s.slice(from, this.i);
+      if (this.eof()) throw INCOMPLETE;
     }
     const attrs: Attr[] = [];
     let selfClosing = false;
@@ -245,8 +285,9 @@ class Parser {
       this.expect("}");
       return { name: "...", value: arg, start, end: this.i };
     }
-    let name = "";
-    while (!this.eof() && isAttrPart(this.peek())) name += this.s[this.i++];
+    const from = this.i;
+    while (!this.eof() && isAttrPart(this.peek())) this.i++;
+    const name = this.s.slice(from, this.i);
     this.ws();
     this.need();
     if (!this.eat("=")) return { name, value: null, start, end: this.i };
@@ -257,7 +298,7 @@ class Parser {
       const vStart = this.i;
       this.i++;
       const close = this.s.indexOf(q, this.i);
-      if (close < 0) throw new Incomplete();
+      if (close < 0) throw INCOMPLETE;
       const v = this.s.slice(this.i, close);
       this.i = close + 1;
       return { name, value: { t: "lit", v, start: vStart, end: this.i }, start, end: this.i };
@@ -286,7 +327,7 @@ class Parser {
       const value = this.s.slice(this.i);
       if (value) el.children.push({ kind: "text", value, start, end: this.s.length });
       this.i = this.s.length;
-      throw new Incomplete();
+      throw INCOMPLETE;
     }
     const value = this.s.slice(this.i, end);
     if (value) el.children.push({ kind: "text", value, start, end });
@@ -296,8 +337,9 @@ class Parser {
   closeTag(el: ElementNode) {
     const start = this.i;
     this.i += 2; // </
-    let name = "";
-    while (!this.eof() && isTagPart(this.peek())) name += this.s[this.i++];
+    const from = this.i;
+    while (!this.eof() && isTagPart(this.peek())) this.i++;
+    const name = this.s.slice(from, this.i);
     this.ws();
     this.need();
     this.expect(">");
@@ -387,9 +429,9 @@ class Parser {
       return null;
     }
     let k = j + 1;
-    while (k < this.s.length && /\s/.test(this.s[k])) k++;
+    while (k < this.s.length && isSpace(this.s.charCodeAt(k))) k++;
     if (!this.s.startsWith("=>", k)) {
-      if (k >= this.s.length - 1 && this.s.slice(k) === "=") throw new Incomplete();
+      if (k >= this.s.length - 1 && this.s.slice(k) === "=") throw INCOMPLETE;
       return null;
     }
     this.i++; // (
@@ -543,13 +585,25 @@ class Parser {
     ["*", "/", "%"],
   ];
 
+  /** Each level's operators' first characters, so most positions are ruled out with one lookup. */
+  static readonly FIRSTS: string[] = Parser.LEVELS.map((ops) => [...new Set(ops.map((o) => o[0]))].join(""));
+
   binary(level: number): Expr {
     if (level >= Parser.LEVELS.length) return this.exponent();
     const start = this.i;
     let left = this.binary(level + 1);
+    const ops = Parser.LEVELS[level];
+    const firsts = Parser.FIRSTS[level];
     for (;;) {
       this.ws();
-      const op = Parser.LEVELS[level].find((o) => this.starts(o) && !this.isLongerOp(o));
+      if (this.i >= this.s.length || !firsts.includes(this.s[this.i])) return left;
+      let op: string | undefined;
+      for (let k = 0; k < ops.length; k++) {
+        if (this.starts(ops[k]) && !this.isLongerOp(ops[k])) {
+          op = ops[k];
+          break;
+        }
+      }
       if (!op) return left;
       this.i += op.length;
       const right = this.binary(level + 1);
@@ -681,11 +735,11 @@ class Parser {
   ident(): string {
     this.need();
     if (!isIdStart(this.peek())) this.fail(`Expected a name but found "${this.peek()}"`);
-    let name = "";
-    while (!this.eof() && isIdPart(this.peek())) name += this.s[this.i++];
+    const from = this.i;
+    while (!this.eof() && isIdPart(this.peek())) this.i++;
     // A name at the very end of streaming input may be cut short.
-    if (this.eof()) throw new Incomplete();
-    return name;
+    if (this.eof()) throw INCOMPLETE;
+    return this.s.slice(from, this.i);
   }
 
   primary(): Expr {
@@ -723,7 +777,7 @@ class Parser {
     }
     if (c === '"' || c === "'") return { t: "lit", v: this.string(c), start, end: this.i };
     if (c === "`") return this.template();
-    if (/[0-9]/.test(c) || (c === "." && /[0-9]/.test(this.peek(1)))) return this.number();
+    if (isDigit(code(c)) || (c === "." && isDigit(code(this.peek(1))))) return this.number();
     if (c === "<") {
       const el = this.element([]);
       return { t: "jsx", el, start, end: this.i };
@@ -763,7 +817,7 @@ class Parser {
           this.ws();
           this.expect("]");
           computed = true;
-        } else if (/[0-9]/.test(q)) {
+        } else if (isDigit(code(q))) {
           const n = this.number();
           key = String((n as { v: number }).v);
         } else key = this.ident();
@@ -785,18 +839,21 @@ class Parser {
 
   string(q: string): string {
     this.i++;
+    // Plain runs are sliced whole; only escapes build text piece by piece.
     let out = "";
+    let run = this.i;
     for (;;) {
       this.need();
       const c = this.s[this.i++];
-      if (c === q) return out;
+      if (c === q) return out + this.s.slice(run, this.i - 1);
       if (c === "\\") {
+        out += this.s.slice(run, this.i - 1);
         this.need();
         out += this.escape();
+        run = this.i;
         continue;
       }
       if (c === "\n") this.fail("A string can't span lines; use a template string `...` instead", this.i - 1);
-      out += c;
     }
   }
 
@@ -828,37 +885,40 @@ class Parser {
     const quasis: string[] = [];
     const exprs: Expr[] = [];
     let cur = "";
+    let run = this.i;
     for (;;) {
       this.need();
       const c = this.s[this.i++];
       if (c === "`") break;
       if (c === "\\") {
+        cur += this.s.slice(run, this.i - 1);
         this.need();
         cur += this.escape();
+        run = this.i;
         continue;
       }
       if (c === "$" && this.peek() === "{") {
+        quasis.push(cur + this.s.slice(run, this.i - 1));
         this.i++;
-        quasis.push(cur);
         cur = "";
         exprs.push(this.expr());
         this.ws();
         this.expect("}");
+        run = this.i;
         continue;
       }
-      cur += c;
     }
-    quasis.push(cur);
+    quasis.push(cur + this.s.slice(run, this.i - 1));
     return { t: "tpl", quasis, exprs, start, end: this.i };
   }
 
   number(): Expr {
     const start = this.i;
-    const m = /^(?:\d[\d_]*)?(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?/.exec(this.s.slice(this.i));
-    const text = m?.[0] ?? "";
+    NUMBER.lastIndex = this.i;
+    const text = NUMBER.exec(this.s)?.[0] ?? "";
     if (!text) this.fail("Expected a number");
     this.i += text.length;
-    if (this.eof()) throw new Incomplete();
-    return { t: "lit", v: Number(text.replace(/_/g, "")), start, end: this.i };
+    if (this.eof()) throw INCOMPLETE;
+    return { t: "lit", v: Number(text.includes("_") ? text.replace(/_/g, "") : text), start, end: this.i };
   }
 }

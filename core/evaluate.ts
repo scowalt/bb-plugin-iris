@@ -7,6 +7,10 @@ import type { ElementNode, Expr, Param, SpreadExpr, Stmt } from "./ast";
 import { didYouMean } from "./text";
 
 export const STEP_BUDGET = 250_000;
+/** The longest string one method call may build (repeat, padStart, replaceAll, join, concat). */
+export const MAX_STRING = 1 << 20;
+/** The longest list one method call may build (concat, flat, flatMap). */
+export const MAX_LIST = 100_000;
 
 export class IrisError extends Error {
   constructor(
@@ -147,6 +151,22 @@ export class Interpreter {
     }
   }
 
+  /** Charges n steps at once, for native work done on the card's behalf. */
+  charge(n: number, e?: { start: number; end: number }) {
+    this.steps += Math.max(0, Math.ceil(n) - 1);
+    this.tick(e);
+  }
+
+  /** A native pass over n items: copying is cheap, so 64 items cost a step. */
+  chargeItems(n: number) {
+    this.charge(1 + n / 64);
+  }
+
+  /** A native sort of n items with the default order: about n log n comparisons, four to a step. */
+  chargeSort(n: number) {
+    this.charge(1 + (n * Math.log2(n + 1)) / 4);
+  }
+
   /** Runs a handler value (function, action, or list of actions) and returns the actions it produced. */
   runHandler(handler: unknown, args: unknown[] = []): ActionValue[] {
     const out: ActionValue[] = [];
@@ -180,7 +200,9 @@ export class Interpreter {
             const v = this.eval(item.arg, scope);
             if (v == null) continue;
             if (!Array.isArray(v)) throw new IrisError("Only a list can be spread into a list", item.start, item.end);
-            out.push(...v);
+            if (out.length + v.length > MAX_LIST) throw new IrisError(`This list would have over ${MAX_LIST.toLocaleString("en-US")} items`, item.start, item.end);
+            this.chargeItems(v.length);
+            for (const x of v) out.push(x);
           } else out.push(this.eval(item, scope));
         }
         return out;
@@ -532,7 +554,11 @@ function getMember(obj: unknown, keyRaw: unknown, at: { start: number; end: numb
         if ((key === "replace" || key === "replaceAll" || key === "split") && args.some((a) => a instanceof RegExp)) {
           throw new IrisError("Patterns are plain text in Iris");
         }
-        return (String.prototype[key as keyof string] as (...a: unknown[]) => unknown).apply(obj, args.map((a) => (isFnValue(a) ? it.toJs(a, key) : a)));
+        const native = args.map((a) => (isFnValue(a) ? it.toJs(a, key) : a));
+        if (key === "repeat" || key === "padStart" || key === "padEnd" || key === "replaceAll" || key === "replace" || key === "concat") {
+          return boundedString(obj, key, native, it);
+        }
+        return (String.prototype[key as keyof string] as (...a: unknown[]) => unknown).apply(obj, native);
       });
     }
     return undefined;
@@ -560,8 +586,39 @@ function arrayMethod(arr: unknown[], key: string, it: Interpreter): (...a: unkno
   return markSafe((...args: unknown[]) => {
     const a = args.map((x, k) => (k === 0 && FN_ARG_METHODS.has(key) ? it.toJs(x, `${key}()`) : isFnValue(x) ? it.toJs(x, key) : x));
     switch (key) {
-      case "sort":
-        return arr.slice().sort((a[0] as ((x: unknown, y: unknown) => number) | undefined) ?? defaultCompare);
+      case "sort": {
+        // A custom comparator ticks through call(); the default order is charged up front.
+        const cmp = a[0] as ((x: unknown, y: unknown) => number) | undefined;
+        if (!cmp) it.chargeSort(arr.length);
+        return arr.slice().sort(cmp ?? compareValues);
+      }
+      case "concat": {
+        let n = arr.length;
+        for (const x of a) n += Array.isArray(x) ? x.length : 1;
+        if (n > MAX_LIST) throw new IrisError(`concat() would make a list of ${n.toLocaleString("en-US")} items; the limit is ${MAX_LIST.toLocaleString("en-US")}`);
+        it.chargeItems(n);
+        return arr.concat(...a);
+      }
+      case "flat":
+        return flatten(arr, a[0] === undefined ? 1 : Number(a[0]), it, []);
+      case "flatMap": {
+        const fn = a[0] as (v: unknown, k: number) => unknown;
+        const out: unknown[] = [];
+        for (let k = 0; k < arr.length; k++) {
+          const v = fn(arr[k], k);
+          if (Array.isArray(v)) {
+            if (out.length + v.length > MAX_LIST) throw tooLong("flatMap()");
+            it.chargeItems(v.length);
+            for (const x of v) out.push(x);
+          } else {
+            if (out.length + 1 > MAX_LIST) throw tooLong("flatMap()");
+            out.push(v);
+          }
+        }
+        return out;
+      }
+      case "join":
+        return joinList(arr, a[0] === undefined ? "," : String(a[0]), it, new Set());
       case "reverse":
         return arr.slice().reverse();
       case "entries":
@@ -578,7 +635,6 @@ function arrayMethod(arr: unknown[], key: string, it: Interpreter): (...a: unkno
       case "findLastIndex":
       case "some":
       case "every":
-      case "flatMap":
       case "forEach": {
         const fn = a[0] as (v: unknown, k: number) => unknown;
         // Pass (item, index) only: the third array argument would leak a mutable array.
@@ -590,7 +646,92 @@ function arrayMethod(arr: unknown[], key: string, it: Interpreter): (...a: unkno
   });
 }
 
-export function defaultCompare(a: unknown, b: unknown): number {
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  return toText(a).localeCompare(toText(b), undefined, { numeric: true });
+const tooLong = (what: string) => new IrisError(`${what} would make a list of over ${MAX_LIST.toLocaleString("en-US")} items`);
+const tooLongText = (what: string) => new IrisError(`${what} would make text over ${MAX_STRING.toLocaleString("en-US")} characters`);
+
+/** flat(depth), charged per item and capped, so shared nested lists can't blow up. */
+function flatten(arr: unknown[], depth: number, it: Interpreter, out: unknown[]): unknown[] {
+  it.chargeItems(arr.length);
+  for (const x of arr) {
+    if (Array.isArray(x) && depth >= 1) flatten(x, depth - 1, it, out);
+    else {
+      if (out.length >= MAX_LIST) throw tooLong("flat()");
+      out.push(x);
+    }
+  }
+  return out;
 }
+
+/** Array#join's text, built with a length cap. Nested lists join with commas, like the native one. */
+function joinList(arr: unknown[], sep: string, it: Interpreter, seen: Set<unknown>): string {
+  it.chargeItems(arr.length);
+  // A list inside itself reads as empty, as Array#join does.
+  seen.add(arr);
+  const parts: string[] = [];
+  let len = 0;
+  for (let k = 0; k < arr.length; k++) {
+    const x = arr[k];
+    const part = x == null ? "" : Array.isArray(x) ? (seen.has(x) ? "" : joinList(x, ",", it, seen)) : plainString(x);
+    len += part.length + (k ? sep.length : 0);
+    if (len > MAX_STRING) throw tooLongText("join()");
+    parts.push(part);
+  }
+  seen.delete(arr);
+  return parts.join(sep);
+}
+
+/** String(x), except that a null-prototype object (groupBy's result) reads like any other object instead of throwing. */
+export function plainString(x: unknown): string {
+  return typeof x === "object" && x !== null && Object.getPrototypeOf(x) === null ? "[object Object]" : String(x);
+}
+
+const count = (s: string, sub: string): number => {
+  if (!sub) return s.length + 1;
+  let n = 0;
+  for (let at = s.indexOf(sub); at !== -1; at = s.indexOf(sub, at + sub.length)) n++;
+  return n;
+};
+
+/**
+ * The string methods that can build more text than they were given, with the result's length
+ * checked before it is allocated (or, for a replacer function, while it runs).
+ */
+function boundedString(s: string, key: string, args: unknown[], it: Interpreter): string {
+  let bound = 0;
+  if (key === "repeat") bound = s.length * Math.max(0, Number(args[0]) || 0);
+  else if (key === "padStart" || key === "padEnd") bound = Number(args[0]) || 0;
+  else if (key === "concat") bound = args.reduce<number>((n, x) => n + String(x).length, s.length);
+  else {
+    const search = String(args[0]);
+    const n = key === "replace" ? Math.min(1, count(s, search)) : count(s, search);
+    const repl = args[1];
+    if (typeof repl === "function") {
+      let total = s.length;
+      const wrapped = (...m: unknown[]) => {
+        const out = String(repl(...m));
+        total += out.length;
+        if (total > MAX_STRING) throw tooLongText(`${key}()`);
+        return out;
+      };
+      return (String.prototype[key as "replace"] as (a: unknown, b: unknown) => string).call(s, search, wrapped);
+    }
+    const r = String(repl);
+    // $& $` $' each paste in up to the whole string.
+    const perMatch = r.length + count(r, "$") * s.length;
+    bound = s.length + n * perMatch;
+    it.chargeItems(n);
+  }
+  if (bound > MAX_STRING) throw tooLongText(`${key}()`);
+  return (String.prototype[key as keyof string] as (...a: unknown[]) => string).apply(s, args);
+}
+
+// localeCompare builds a collator on every call; one shared collator is ~30x faster on a big sort.
+const collator = new Intl.Collator(undefined, { numeric: true });
+
+/** The default order: numbers numerically, everything else as text with numbers in it read as numbers. */
+export function compareValues(a: unknown, b: unknown): number {
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  return collator.compare(toText(a), toText(b));
+}
+
+export const defaultCompare = compareValues;

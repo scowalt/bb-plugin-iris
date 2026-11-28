@@ -39,37 +39,64 @@ export function parseDataFile(path: string, text: string): Parsed {
 export function delimited(text: string, sep: string): Record<string, unknown>[] {
   const rows: string[][] = [];
   let row: string[] = [];
+  // A field is built from whole slices of the text: `run` marks where the current plain run began.
   let field = "";
+  let run = 0;
   let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
+  const sepCode = sep.charCodeAt(0);
+  const n = text.length;
+  for (let i = 0; i < n; i++) {
     if (quoted) {
-      if (c === '"' && text[i + 1] === '"') {
+      // Jump to the next quote: everything before it belongs to the field.
+      const q = text.indexOf('"', i);
+      if (q < 0) {
+        i = n;
+        break;
+      }
+      field += text.slice(run, q);
+      if (text.charCodeAt(q + 1) === 34) {
         field += '"';
-        i++;
-      } else if (c === '"') quoted = false;
-      else field += c;
+        i = q + 1;
+      } else {
+        quoted = false;
+        i = q;
+      }
+      run = i + 1;
       continue;
     }
-    if (c === '"') quoted = true;
-    else if (c === sep) {
-      row.push(field);
+    const c = text.charCodeAt(i);
+    if (c === 34) {
+      field += text.slice(run, i);
+      quoted = true;
+      run = i + 1;
+    } else if (c === sepCode) {
+      row.push(field + text.slice(run, i));
       field = "";
-    } else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(field);
+      run = i + 1;
+    } else if (c === 10 || c === 13) {
+      row.push(field + text.slice(run, i));
+      if (c === 13 && text.charCodeAt(i + 1) === 10) i++;
       rows.push(row);
       row = [];
       field = "";
-    } else field += c;
+      run = i + 1;
+    }
   }
+  field += text.slice(run);
   if (field || row.length) {
     row.push(field);
     rows.push(row);
   }
   const [header, ...rest] = rows.filter((r) => r.some((x) => x.trim() !== ""));
   if (!header) return [];
-  return rest.map((r) => Object.fromEntries(header.map((h, k) => [h.trim(), cell(r[k] ?? "")])));
+  // Header names are trimmed once, not once per row.
+  const keys = header.map((h) => h.trim());
+  if (keys.includes("__proto__")) return rest.map((r) => Object.fromEntries(keys.map((h, k) => [h, cell(r[k] ?? "")])));
+  return rest.map((r) => {
+    const o: Record<string, unknown> = {};
+    for (let k = 0; k < keys.length; k++) o[keys[k]] = cell(r[k] ?? "");
+    return o;
+  });
 }
 
 function cell(v: string): unknown {
