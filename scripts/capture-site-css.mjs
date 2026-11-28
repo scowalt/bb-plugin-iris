@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Captures the CSS the playground site needs from a running bb (once per Iris
 // release): bb's base stylesheet (tokens, the default light and dark theme,
-// shared utilities), Iris's own stylesheet as bb compiled it, and the Ayu
-// themes. Saves them to site/css/ so building the site never needs bb.
+// base and component styles, without bb's own utilities: see scripts/site-css.mjs),
+// Iris's own stylesheet as bb compiled it, and the Ayu themes. Saves them to
+// site/css/ so building the site never needs bb.
 //   PW=<path to playwright> BB_URL=http://127.0.0.1:38886 node scripts/capture-site-css.mjs
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SITE_DROPPED_LAYERS, dropLayers } from "./site-css.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "site", "css");
@@ -38,11 +40,12 @@ if (!bbBase || !iris) throw new Error("couldn't find bb's base stylesheet or Iri
 mkdirSync(join(out, "fonts"), { recursive: true });
 const fontUrls = [...new Set([...bbBase.text.matchAll(/url\("(\/assets\/[^"]+)"\)/g)].map((m) => m[1]))];
 for (const u of fontUrls) writeFileSync(join(out, "fonts", u.split("/").pop()), Buffer.from(await (await fetch(base + u)).arrayBuffer()));
-writeFileSync(join(out, "bb.css"), bbBase.text.replace(/url\("\/assets\/([^"]+)"\)/g, 'url("fonts/$1")'));
+const bbCss = dropLayers(bbBase.text, SITE_DROPPED_LAYERS).replace(/url\("\/assets\/([^"]+)"\)/g, 'url("fonts/$1")');
+writeFileSync(join(out, "bb.css"), bbCss);
 writeFileSync(join(out, "iris.css"), iris.text);
 
 for (const id of ["ayu-dark", "ayu-light", "ayu-mirage"]) {
   const css = execFileSync("bb", ["theme", "show", `plugin:ayu:${id}`, "--css"], { encoding: "utf8" });
   writeFileSync(join(out, `theme-${id}.css`), css);
 }
-console.log(`saved bb.css (${bbBase.text.length}), iris.css (${iris.text.length}) and 3 themes to site/css/`);
+console.log(`saved bb.css (${bbCss.length} of ${bbBase.text.length}), iris.css (${iris.text.length}) and 3 themes to site/css/`);

@@ -3,7 +3,7 @@
 // sample data or a short "only inside bb" note, navigation moves the page hash,
 // and composer actions show a toast instead of typing into bb.
 import DOMPurify from "dompurify";
-import { marked } from "marked";
+import { Marked, type Tokens } from "marked";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 // ---------- toast ----------
@@ -59,7 +59,7 @@ const SAMPLE_BB: Record<string, unknown> = {
     { id: "term_test", title: "vitest --watch", status: "exited", exitCode: 1, cwd: "~/checkout-service", createdAt: now - 600_000, output: " \u001b[31m✗\u001b[0m CartTotals applies discount once\n Tests  1 failed | 142 passed (143)\n" },
   ],
   plugins: [
-    { id: "iris", version: "0.6.0", status: "running", detail: null },
+    { id: "iris", version: __IRIS_VERSION__, status: "running", detail: null },
     { id: "github-status", version: "1.2.0", status: "running", detail: null },
     { id: "notes", version: "0.3.1", status: "degraded", detail: "sync paused" },
   ],
@@ -252,11 +252,26 @@ function MermaidBlock({ source }: { source: string }) {
 }
 
 // Markdown in cards may come from a share link, so only plain prose survives: no styles, forms or
-// images (an image would be a network request), and links open in a new tab.
+// images (an image would be a network request), and links open in a new tab. Two layers: marked
+// escapes raw HTML, writes images as their alt text and links with any other scheme as plain text;
+// DOMPurify then keeps only the tags and attributes below.
 const MARKDOWN_TAGS = ["p", "br", "strong", "b", "em", "i", "del", "s", "code", "pre", "ul", "ol", "li", "a", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "table", "thead", "tbody", "tr", "th", "td", "span"];
 const MARKDOWN_ATTRS = ["href", "title", "align", "start"];
+const SAFE_URL = /^(?:https?:|mailto:|#)/i;
+const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const markdown = new Marked({ gfm: true, breaks: false, async: false }).use({
+  renderer: {
+    html: ({ text }: Tokens.HTML | Tokens.Tag) => escHtml(text),
+    image: ({ text }: Tokens.Image) => escHtml(text),
+    link(token: Tokens.Link) {
+      return SAFE_URL.test(token.href.trim()) ? false : this.parser.parseInline(token.tokens);
+    },
+  },
+});
 let linkHook = false;
 function sanitizeMarkdown(html: string): string {
+  // Only a page without a DOM (a unit test) lacks DOMPurify; marked's layer has already run.
+  if (!DOMPurify.isSupported) return html;
   if (!linkHook) {
     linkHook = true;
     DOMPurify.addHook("afterSanitizeAttributes", (node) => {
@@ -266,13 +281,31 @@ function sanitizeMarkdown(html: string): string {
       }
     });
   }
-  return DOMPurify.sanitize(html, { ALLOWED_TAGS: MARKDOWN_TAGS, ALLOWED_ATTR: MARKDOWN_ATTRS, ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#)/i });
+  // align and start aren't URLs: without ADD_URI_SAFE_ATTR the URL pattern would strip them.
+  return DOMPurify.sanitize(html, { ALLOWED_TAGS: MARKDOWN_TAGS, ALLOWED_ATTR: MARKDOWN_ATTRS, ALLOWED_URI_REGEXP: SAFE_URL, ADD_URI_SAFE_ATTR: ["align", "start"] });
 }
 
+// The playground redraws a card as the person types, so most Markdown repeats: each text is
+// parsed and sanitized once.
+const markdownCache = new Map<string, string>();
+const MARKDOWN_CACHE_SIZE = 200;
+
+/** Card Markdown as safe HTML. Exported for tests. */
+export function renderMarkdown(content: string): string {
+  const hit = markdownCache.get(content);
+  if (hit !== undefined) return hit;
+  const html = sanitizeMarkdown(markdown.parse(content) as string);
+  if (markdownCache.size >= MARKDOWN_CACHE_SIZE) markdownCache.delete(markdownCache.keys().next().value as string);
+  markdownCache.set(content, html);
+  return html;
+}
+
+const MERMAID_ONLY = /^```mermaid\n([\s\S]*?)\n```\s*$/;
+
 export function Markdown({ content, className }: { content: string; className?: string }) {
-  const mermaidOnly = /^```mermaid\n([\s\S]*?)\n```\s*$/.exec(content);
-  if (mermaidOnly) return <MermaidBlock source={mermaidOnly[1]} />;
-  const html = sanitizeMarkdown(marked.parse(content, { async: false, gfm: true, breaks: false }) as string);
+  const mermaidOnly = useMemo(() => MERMAID_ONLY.exec(content)?.[1] ?? null, [content]);
+  const html = useMemo(() => (mermaidOnly === null ? renderMarkdown(content) : ""), [content, mermaidOnly]);
+  if (mermaidOnly !== null) return <MermaidBlock source={mermaidOnly} />;
   return <div className={`iris-site-markdown ${className ?? ""}`} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 

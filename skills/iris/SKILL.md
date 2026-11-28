@@ -42,6 +42,8 @@ Write a card's markup to a file (for example `$BB_THREAD_STORAGE/status.iris`) a
 - `stance`: `eager` (default) shows anything that can be shown; `balanced` keeps short answers as prose.
 - `rollout`: `everywhere` (default) or `trial` (only threads started with `bb iris try`), for testing beside another UI plugin.
 - `workers`: teach agent-spawned threads too (off by default; it costs prompt tokens in every worker session).
+- `skipPlugins`: plugin ids, comma-separated, whose own top-level threads skip Iris (empty by default).
+- `webLookups`: maps, place search and photos through Iris's server (on by default); off, maps show only their list of places and photos stay hidden.
 Settings apply after `bb plugin reload iris`, in sessions that start afterwards.
 
 ## Limits
