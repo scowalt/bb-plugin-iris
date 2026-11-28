@@ -88,7 +88,7 @@ describe("step budget on native loops", () => {
     expect(() => run("range(200).map(() => range(10000).sort())")).toThrow(/too much work/);
     const rt = runtime();
     rt.interp.eval(parseExpression("range(5000).sort()"), rt.globals);
-    expect(rt.interp.steps).toBeGreaterThan(5000);
+    expect(rt.interp.steps).toBeGreaterThan(500);
     expect(rt.interp.steps).toBeLessThan(STEP_BUDGET);
   });
 
@@ -170,11 +170,20 @@ describe("stdlib", () => {
 });
 
 describe("parser", () => {
-  it("evaluates {expressions} inside <Markdown> like <Text>", () => {
-    const { nodes, error } = parse("<Markdown>Total: **{1 + 2}**</Markdown>");
-    expect(error).toBeNull();
-    const md = nodes[0] as { children: { kind: string }[] };
-    expect(md.children.map((c) => c.kind)).toEqual(["text", "expr", "text"]);
+  it("keeps <Markdown> raw, so code and braces in it still parse", () => {
+    for (const src of ["<Markdown>Use `a<b` and {braces}</Markdown>", "<Markdown>```js\nconst a = { a: 1 };\n```</Markdown>", "<markdown>{x}</markdown>"]) {
+      const { nodes, error } = parse(src);
+      expect(error, src).toBeNull();
+      expect((nodes[0] as { children: { kind: string }[] }).children.map((c) => c.kind)).toEqual(["text"]);
+    }
+  });
+
+  it("reads a raw component's content verbatim in any case of its tag", () => {
+    for (const src of ["<pre>a < b {c}</pre>", "<terminal>$ ls <dir></terminal>", "<CODEBLOCK>x {y}</CODEBLOCK>"]) {
+      const { nodes, error } = parse(src);
+      expect(error, src).toBeNull();
+      expect((nodes[0] as { children: { kind: string }[] }).children.map((c) => c.kind), src).toEqual(["text"]);
+    }
   });
 
   it("keeps raw components raw", () => {
@@ -272,5 +281,33 @@ describe("format", () => {
     expect(formatValue(12, { style: "currency", currency: "NOPE" })).toBe("12 NOPE");
     expect(formatValue("2026-03-05", "date")).toBe("Mar 5, 2026");
     expect(formatValue(1e20, "date")).toBe("Invalid Date");
+  });
+});
+
+describe("text caps outside string methods", () => {
+  it("caps + and template strings", () => {
+    expect(() => run("range(30).reduce((t) => t + t, 'x'.repeat(1000))")).toThrow(/over 1,048,576 characters/);
+    expect(() => run("range(30).reduce((t) => `${t}${t}`, 'x'.repeat(1000))")).toThrow(/over 1,048,576 characters/);
+    expect(run("'a' + 1 + `b${2}c`")).toBe("a1b2c");
+  });
+
+  it("caps the text of a list or object shared many times inside itself", () => {
+    expect(() => run("`${range(25).reduce((a) => [a, a], [1])}`")).toThrow(/over 1,048,576 characters/);
+    expect(() => run("'' + range(25).reduce((o) => ({ a: o, b: o }), { x: 1 })")).toThrow(/over 1,048,576 characters/);
+    expect(() => run("'x'.concat(range(25).reduce((a) => [a, a], [1]))")).toThrow(/over 1,048,576 characters|too much work/);
+    expect(run("`${[1, [2, 3]]} ${({ a: 1 }).a}`")).toBe("1, 2, 3 1");
+  });
+
+  it("compares a groupBy result with == without throwing", () => {
+    expect(run("countBy([1, 2], (x) => 'k') == 1")).toBe(false);
+  });
+
+  it("sorts 50,000 rows well inside the step budget", () => {
+    const rt = runtime();
+    const sort = rt.interp.eval(parseExpression("(xs) => xs.sort()"), rt.globals);
+    const rows = Array.from({ length: 50_000 }, (_, k) => `row ${k}`);
+    rt.interp.steps = 0;
+    expect((rt.interp.call(sort, [rows]) as string[])[1]).toBe("row 1");
+    expect(rt.interp.steps).toBeLessThan(STEP_BUDGET / 4);
   });
 });

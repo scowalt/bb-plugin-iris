@@ -7,7 +7,7 @@ import type { ElementNode, Expr, Param, SpreadExpr, Stmt } from "./ast";
 import { didYouMean } from "./text";
 
 export const STEP_BUDGET = 250_000;
-/** The longest string one method call may build (repeat, padStart, replaceAll, join, concat). */
+/** The longest string one operation may build (repeat, padStart, replaceAll, join, concat, +, a template, text of a value). */
 export const MAX_STRING = 1 << 20;
 /** The longest list one method call may build (concat, flat, flatMap). */
 export const MAX_LIST = 100_000;
@@ -162,9 +162,9 @@ export class Interpreter {
     this.charge(1 + n / 64);
   }
 
-  /** A native sort of n items with the default order: about n log n comparisons, four to a step. */
+  /** A native sort of n items: about n log n native comparisons, 64 to a step (so 50,000 rows sort well inside the budget). */
   chargeSort(n: number) {
-    this.charge(1 + (n * Math.log2(n + 1)) / 4);
+    this.charge(1 + (n * Math.log2(n + 1)) / 64);
   }
 
   /** Runs a handler value (function, action, or list of actions) and returns the actions it produced. */
@@ -223,7 +223,11 @@ export class Interpreter {
       }
       case "tpl": {
         let out = e.quasis[0];
-        for (let k = 0; k < e.exprs.length; k++) out += toText(this.eval(e.exprs[k], scope)) + e.quasis[k + 1];
+        for (let k = 0; k < e.exprs.length; k++) {
+          const part = toText(this.eval(e.exprs[k], scope));
+          if (out.length + part.length + e.quasis[k + 1].length > MAX_STRING) throw tooLongText("This template string", e);
+          out += part + e.quasis[k + 1];
+        }
         return out;
       }
       case "un": {
@@ -440,7 +444,12 @@ function bindParam(it: Interpreter, p: Param, arg: unknown, scope: Scope) {
 export function binary(op: string, l: unknown, r: unknown): unknown {
   switch (op) {
     case "+":
-      if (typeof l === "string" || typeof r === "string") return toText(l) + toText(r);
+      if (typeof l === "string" || typeof r === "string") {
+        const a = toText(l);
+        const b = toText(r);
+        if (a.length + b.length > MAX_STRING) throw tooLongText("Joining these strings with +");
+        return a + b;
+      }
       return (l as number) + (r as number);
     case "-":
       return (l as number) - (r as number);
@@ -454,7 +463,7 @@ export function binary(op: string, l: unknown, r: unknown): unknown {
       return (l as number) ** (r as number);
     case "==":
     case "===":
-      return l === r || (l == null && r == null) || (typeof l !== typeof r && (typeof l === "number" || typeof r === "number") && String(l) === String(r));
+      return l === r || (l == null && r == null) || (typeof l !== typeof r && (typeof l === "number" || typeof r === "number") && plainString(l) === plainString(r));
     case "!=":
     case "!==":
       return !binary("==", l, r);
@@ -470,19 +479,45 @@ export function binary(op: string, l: unknown, r: unknown): unknown {
   throw new IrisError(`Unknown operator ${op}`);
 }
 
-/** How a value reads as text inside prose or a template string. */
+/** How a value reads as text inside prose or a template string. At most MAX_STRING characters: a list or object shared many times inside itself can't blow up. */
 export function toText(v: unknown): string {
+  return textOf(v, { left: MAX_STRING }, new Set());
+}
+
+function textOf(v: unknown, room: { left: number }, seen: Set<unknown>): string {
+  const spend = (s: string) => {
+    room.left -= s.length;
+    if (room.left < 0) throw tooLongText("This text");
+    return s;
+  };
   if (v == null || v === false || v === true) return v === true ? "true" : v === false ? "false" : "";
   if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Math.round(v * 1e6) / 1e6);
   if (typeof v === "string") return v;
-  if (Array.isArray(v)) return v.map(toText).join(", ");
+  if (Array.isArray(v)) {
+    // A list inside itself reads as empty here.
+    if (seen.has(v)) return "";
+    seen.add(v);
+    const parts: string[] = [];
+    for (let k = 0; k < v.length; k++) parts.push(spend((k ? ", " : "") + textOf(v[k], room, seen)));
+    seen.delete(v);
+    return parts.join("");
+  }
   if (isElementValue(v)) return `<${v.node.name}>`;
   if (isFnValue(v)) return "(function)";
   if (isPendingValue(v)) return "…";
   try {
-    return JSON.stringify(v);
-  } catch {
-    return String(v);
+    // JSON spells out a shared object every time it appears, so its size is counted as it goes.
+    let left = room.left;
+    return spend(
+      JSON.stringify(v, (k, x) => {
+        left -= k.length + (typeof x === "string" ? x.length : 4);
+        if (left < 0) throw tooLongText("This text");
+        return x;
+      }) ?? "",
+    );
+  } catch (error) {
+    if (error instanceof IrisError) throw error;
+    return plainString(v);
   }
 }
 
@@ -647,7 +682,7 @@ function arrayMethod(arr: unknown[], key: string, it: Interpreter): (...a: unkno
 }
 
 const tooLong = (what: string) => new IrisError(`${what} would make a list of over ${MAX_LIST.toLocaleString("en-US")} items`);
-const tooLongText = (what: string) => new IrisError(`${what} would make text over ${MAX_STRING.toLocaleString("en-US")} characters`);
+const tooLongText = (what: string, at?: { start: number; end: number }) => new IrisError(`${what} would make text over ${MAX_STRING.toLocaleString("en-US")} characters`, at?.start, at?.end);
 
 /** flat(depth), charged per item and capped, so shared nested lists can't blow up. */
 function flatten(arr: unknown[], depth: number, it: Interpreter, out: unknown[]): unknown[] {
@@ -680,6 +715,11 @@ function joinList(arr: unknown[], sep: string, it: Interpreter, seen: Set<unknow
   return parts.join(sep);
 }
 
+/** String(x) with a cap, as native string methods read their arguments. */
+function nativeText(x: unknown, it: Interpreter): string {
+  return Array.isArray(x) ? joinList(x, ",", it, new Set()) : plainString(x);
+}
+
 /** String(x), except that a null-prototype object (groupBy's result) reads like any other object instead of throwing. */
 export function plainString(x: unknown): string {
   return typeof x === "object" && x !== null && Object.getPrototypeOf(x) === null ? "[object Object]" : String(x);
@@ -700,9 +740,13 @@ function boundedString(s: string, key: string, args: unknown[], it: Interpreter)
   let bound = 0;
   if (key === "repeat") bound = s.length * Math.max(0, Number(args[0]) || 0);
   else if (key === "padStart" || key === "padEnd") bound = Number(args[0]) || 0;
-  else if (key === "concat") bound = args.reduce<number>((n, x) => n + String(x).length, s.length);
-  else {
-    const search = String(args[0]);
+  else if (key === "concat") {
+    // Each argument as the native method reads it, but built with a cap: a nested list joins with commas.
+    args = args.map((x) => nativeText(x, it));
+    bound = args.reduce<number>((n, x) => n + (x as string).length, s.length);
+  } else {
+    const search = nativeText(args[0], it);
+    args = [search, typeof args[1] === "function" ? args[1] : nativeText(args[1], it)];
     const n = key === "replace" ? Math.min(1, count(s, search)) : count(s, search);
     const repl = args[1];
     if (typeof repl === "function") {
@@ -715,7 +759,7 @@ function boundedString(s: string, key: string, args: unknown[], it: Interpreter)
       };
       return (String.prototype[key as "replace"] as (a: unknown, b: unknown) => string).call(s, search, wrapped);
     }
-    const r = String(repl);
+    const r = repl as string;
     // $& $` $' each paste in up to the whole string.
     const perMatch = r.length + count(r, "$") * s.length;
     bound = s.length + n * perMatch;

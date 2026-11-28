@@ -8,13 +8,17 @@
 
 import type { Attr, ElementNode, Expr, Node, ObjProp, Param, ParseIssue, ParseResult, SpreadExpr, Stmt } from "./ast";
 
-import { RAW_TAGS } from "./catalog/runtime";
+import { RAW_TAGS, findComponent } from "./catalog/runtime";
 
 /**
- * Elements whose content is read verbatim (Mermaid, code, patches, logs, plus Math). Markdown is an
- * alias of Text, so its {expressions} evaluate the way Text's do.
+ * Elements whose content is read verbatim (Mermaid, code, patches, logs, plus Markdown and Math).
+ * Markdown stays raw although it renders as Text: cards write code and braces in it freely
+ * (`a<b`, `{ a: 1 }`), which markup parsing would reject.
  */
-export const RAW_TEXT_ELEMENTS = new Set([...RAW_TAGS, "Math", "Html"]);
+export const RAW_TEXT_ELEMENTS = new Set([...RAW_TAGS, "Markdown", "Math", "Html"]);
+
+/** A raw element in any case: a tag resolves case-insensitively (<pre>, <terminal>), so its raw reading must too. */
+const isRawElement = (name: string) => RAW_TEXT_ELEMENTS.has(name) || findComponent(name)?.children === "raw" || RAW_TEXT_ELEMENTS.has(name[0]?.toUpperCase() + name.slice(1).toLowerCase());
 
 const MAX_DEPTH = 120;
 
@@ -263,7 +267,7 @@ class Parser {
     out.push(el);
     if (!selfClosing) {
       this.openElements++;
-      if (RAW_TEXT_ELEMENTS.has(name)) this.rawChildren(el);
+      if (isRawElement(name)) this.rawChildren(el);
       else this.children(el.children, el);
       this.openElements--;
       el.closed = true;
