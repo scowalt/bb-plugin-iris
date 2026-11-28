@@ -9,7 +9,7 @@
 // and seeked for large. Where neither video is inside (a gap made by the
 // offset), a wall clock carries t. Pausing lines both up on the same frame.
 
-import { Chip, Glyph, Shimmer, cn, num, str, useEnv, toneColor, useWipeDrag } from "@iris/ui";
+import { Chip, Glyph, Shimmer, cn, num, str, useEnv, toneColor, useRovingGroup, useWipeDrag } from "@iris/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { catchUp, normalizeVideos, offsetText, timeline, videoTime } from "../core/compare";
 import { isPendingValue } from "../core/evaluate";
@@ -47,6 +47,7 @@ export function VideoCompareView({ props }: ViewProps) {
   const [a, setA] = useState<HTMLVideoElement | null>(null);
   const [b, setB] = useState<HTMLVideoElement | null>(null);
   const [mode, setMode] = useState<Mode>(props.mode === "wipe" ? "wipe" : "side");
+  const layouts = useRovingGroup({ count: 2, active: mode === "side" ? 0 : 1, onMove: (i) => setMode(i === 0 ? "side" : "wipe") });
   const [offset, setOffsetState] = useState(() => num(props.offset) ?? 0);
   const [rate, setRate] = useState(() => snapSpeed(props.speed));
   const [muted, setMuted] = useState(props.muted === true);
@@ -375,13 +376,14 @@ export function VideoCompareView({ props }: ViewProps) {
           </button>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
-          <div role="radiogroup" aria-label="Layout" className="inline-flex gap-0.5 rounded-full bg-muted/70 p-0.5">
-            {(["side", "wipe"] as const).map((m) => (
+          <div role="radiogroup" aria-label="Layout" className="inline-flex gap-0.5 rounded-full bg-muted/70 p-0.5" {...layouts.group}>
+            {(["side", "wipe"] as const).map((m, i) => (
               <button
                 key={m}
                 type="button"
                 role="radio"
                 aria-checked={mode === m}
+                {...layouts.item(i)}
                 onClick={() => setMode(m)}
                 className={cn("inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors", mode === m ? "bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}
               >

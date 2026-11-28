@@ -412,7 +412,7 @@ function CardTile(p: {
               type="button"
               aria-label={`Remove ${p.card.title}`}
               onClick={p.onRemove}
-              className="absolute right-1 top-1 hidden size-5 place-items-center rounded text-muted-foreground hover:bg-state-hover hover:text-foreground group-focus-within:grid group-hover:grid"
+              className="absolute right-1 top-1 hidden size-5 place-items-center rounded text-muted-foreground hover:bg-state-hover hover:text-foreground group-focus-within:grid group-hover:grid [@media(hover:none)]:grid"
             >
               <Glyph name="x" size={12} />
             </button>

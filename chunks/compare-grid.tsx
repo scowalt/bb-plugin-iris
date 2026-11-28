@@ -9,7 +9,7 @@
 // folder_files), so nothing is base64-encoded on the way.
 
 import { useRpc } from "@get-bb/plugin-sdk/app";
-import { Chip, CompareView, Glyph, InlineError, Shimmer, cn, literalStrings, num, str, useEnv } from "@iris/ui";
+import { Chip, CompareView, Glyph, InlineError, Shimmer, cn, literalStrings, num, str, useEnv, useRovingGroup } from "@iris/ui";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   type ComparePair,
@@ -349,6 +349,12 @@ export function CompareGridView({ props }: ViewProps) {
   const [filter, setFilter] = useState<GridFilter>(() => readFilter(props.filter));
   const [open, setOpen] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
+  const filters = Object.keys(FILTER_LABEL) as GridFilter[];
+  const pickFilter = (f: GridFilter) => {
+    setFilter(f);
+    setShown(PAGE);
+  };
+  const filterKeys = useRovingGroup({ count: filters.length, active: filters.indexOf(filter), onMove: (i) => pickFilter(filters[i]) });
 
   const items = useMemo(
     () =>
@@ -427,17 +433,15 @@ export function CompareGridView({ props }: ViewProps) {
       {problem ? <InlineError error={new Error(problem)} context="<CompareGrid>" /> : null}
       {title ? <div className="min-w-0 truncate text-[13.5px] font-semibold">{title}</div> : null}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <div role="radiogroup" aria-label="Show" className="iris-scroll-x inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted/70 p-0.5">
-          {(Object.keys(FILTER_LABEL) as GridFilter[]).map((f) => (
+        <div role="radiogroup" aria-label="Show" className="iris-scroll-x inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted/70 p-0.5" {...filterKeys.group}>
+          {filters.map((f, i) => (
             <button
               key={f}
               type="button"
               role="radio"
               aria-checked={filter === f}
-              onClick={() => {
-                setFilter(f);
-                setShown(PAGE);
-              }}
+              {...filterKeys.item(i)}
+              onClick={() => pickFilter(f)}
               className={cn("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors", filter === f ? "bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}
             >
               {f !== "all" ? <span aria-hidden className="size-1.5 rounded-full" style={{ background: palette.tone[STATUS[f].tone] }} /> : null}

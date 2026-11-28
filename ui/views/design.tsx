@@ -30,7 +30,7 @@ import { type Callout, normalizeCallouts } from "../../core/media";
 import { useEnv } from "../env";
 import { useLoadedImage } from "../files";
 import type { ViewProps } from "../render";
-import { Chip, Glyph, Shimmer, cn, num, str, useTone } from "./kit";
+import { Chip, Glyph, Shimmer, cn, num, str, useRovingGroup, useTone } from "./kit";
 import { ImageProblem, NumberPin, useWidth } from "./media";
 
 // ---------- DeviceFrame ----------
@@ -355,6 +355,7 @@ export function TypeSpecimenView({ props }: ViewProps) {
   const italic = props.italic === true;
   const available = useFontAvailable(stack);
   const name = str(props.title) ?? stack.split(",")[0].replace(/"/g, "").trim();
+  const roving = useRovingGroup({ count: weights.length, active: weights.indexOf(active), onMove: (k) => setWeight(weights[k]) });
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-2">
@@ -368,13 +369,14 @@ export function TypeSpecimenView({ props }: ViewProps) {
           </Chip>
         ) : null}
       </div>
-      <div role="radiogroup" aria-label="Weight" className="iris-scroll-x -mx-0.5 mt-2 flex gap-1.5 overflow-x-auto p-0.5">
-        {weights.map((w) => (
+      <div role="radiogroup" aria-label="Weight" {...roving.group} className="iris-scroll-x -mx-0.5 mt-2 flex gap-1.5 overflow-x-auto p-0.5">
+        {weights.map((w, k) => (
           <button
             key={w}
             type="button"
             role="radio"
             aria-checked={active === w}
+            {...roving.item(k)}
             onClick={() => setWeight(w)}
             className={cn("flex shrink-0 flex-col items-start rounded-lg px-3 py-1.5 text-left transition-colors", active === w ? "bg-muted shadow-[0_0_0_1px_var(--border)]" : "hover:bg-muted/50")}
           >

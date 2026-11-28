@@ -5,8 +5,8 @@
 // quiz or a running timer survives scrolling, reloads and devices.
 
 import { experimental_SourceCode as SourceCode } from "@get-bb/plugin-sdk/app";
-import { Chip, Glyph, InlineError, Prose, Shimmer, cn, num, str, useEnv } from "@iris/ui";
-import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Chip, Glyph, InlineError, Prose, Shimmer, cn, num, str, useEnv, useNow, useRovingGroup } from "@iris/ui";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { ElementNode } from "../core/ast";
 import { isPendingValue } from "../core/evaluate";
 import {
@@ -219,8 +219,8 @@ export function QuizView({ props, node }: ViewProps) {
       />
       <div key={`${k}:${round.order.length}`} className="iris-step-in flex min-w-0 flex-col gap-3">
         <Prose text={q.q} className="text-[14.5px] font-medium" />
-        <div role="radiogroup" aria-label="Options" className="flex flex-col gap-1.5">
-          {q.options.map((o, i) => {
+        <OptionGroup count={q.options.length} active={pick ?? null}>
+          {(item) => q.options.map((o, i) => {
             const right = i === q.answer;
             const mine = i === pick;
             const show = answered && reveal === "each";
@@ -231,6 +231,7 @@ export function QuizView({ props, node }: ViewProps) {
                 type="button"
                 role="radio"
                 aria-checked={mine}
+                {...item(i)}
                 autoFocus={focus === i}
                 onClick={() => choose(i)}
                 className={cn(
@@ -248,7 +249,7 @@ export function QuizView({ props, node }: ViewProps) {
               </button>
             );
           })}
-        </div>
+        </OptionGroup>
         {answered && reveal === "each" ? (
           <div className="flex gap-2 rounded-[10px] px-3 py-2 text-[13px]" style={{ background: tint(pick === q.answer ? palette.tone.good : palette.tone.bad, 8) }} role="status">
             <Glyph name={pick === q.answer ? "circle-check" : "circle-x"} size={15} color={pick === q.answer ? palette.tone.good : palette.tone.bad} className="mt-0.5" />
@@ -490,6 +491,19 @@ export function WalkthroughView({ props, node }: ViewProps) {
   );
 }
 
+/**
+ * A quiz's options as one radio group: arrow keys move between them without answering, because a
+ * pick is final; Space, Enter or the option's number makes it.
+ */
+function OptionGroup({ count, active, children }: { count: number; active: number | null; children: (item: (i: number) => Record<string, unknown>) => ReactNode }) {
+  const roving = useRovingGroup({ count, active, orientation: "vertical" });
+  return (
+    <div role="radiogroup" aria-label="Options" className="flex flex-col gap-1.5" {...roving.group}>
+      {children((i) => ({ ...roving.item(i) }))}
+    </div>
+  );
+}
+
 // ---------- Timer ----------
 
 export function TimerView({ props, node }: ViewProps) {
@@ -500,17 +514,14 @@ export function TimerView({ props, node }: ViewProps) {
   const mode = str(props.mode) === "stopwatch" || seconds === null ? "stopwatch" : "countdown";
   const total = (seconds ?? 0) * 1000;
   const t = saved ?? TIMER_IDLE;
-  const [now, setNow] = useState(() => Date.now());
+  // Ticks only while running and in view: the time comes from the clock, not the ticks, so a
+  // timer scrolled away or in a hidden window reads right the moment it shows again.
+  const box = useRef<HTMLDivElement | null>(null);
+  const now = useNow(mode === "stopwatch" ? 100 : 250, { on: t.running, ref: box });
   useEffect(() => {
     if (saved || props.autostart !== true || env.streaming) return;
     setSaved(timerToggle(TIMER_IDLE, Date.now()));
   }, [saved, props.autostart, env.streaming, setSaved]);
-  useEffect(() => {
-    if (!t.running) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), mode === "stopwatch" ? 100 : 250);
-    return () => clearInterval(id);
-  }, [t.running, mode]);
   const elapsed = timerElapsed(t, t.running ? Math.max(now, t.since ?? 0) : now);
   const finished = mode === "countdown" && total > 0 && elapsed >= total;
   // A countdown stops itself at zero, so a restored card reads done, not negative.
@@ -534,7 +545,7 @@ export function TimerView({ props, node }: ViewProps) {
   const best = laps.length > 1 ? Math.min(...splits) : null;
   const worst = laps.length > 1 ? Math.max(...splits) : null;
   return (
-    <div className="@container flex min-w-[150px] flex-1 flex-col gap-2 rounded-[12px] px-3.5 py-3 ring-1 ring-border">
+    <div ref={box} className="@container flex min-w-[150px] flex-1 flex-col gap-2 rounded-[12px] px-3.5 py-3 ring-1 ring-border">
       {/* Wraps the buttons under the time when the tile is narrow (two timers in a Row on a phone). */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <ClockRing ratio={ratio} color={color} spinning={mode === "stopwatch" && t.running} />

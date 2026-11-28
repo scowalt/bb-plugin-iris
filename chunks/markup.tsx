@@ -1,10 +1,10 @@
 // MarkUp (chunk "review"): the person draws boxes, arrows and pins on a screenshot and writes a note for each,
 // so "this is wrong" arrives with where it is. The state is the list of marks, in image pixels.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { isPendingValue } from "../core/evaluate";
 import { MAX_MARKS, type Mark, type MarkKind, markFromDrag, moveMark, nextMarkNumber, normalizeMarks } from "../core/markup";
-import { Glyph, Shimmer, cn, inkOn, str, useBound, useEnv, useLoadedImages, useTone } from "@iris/ui";
+import { Glyph, Shimmer, cn, inkOn, str, useBound, useEnv, useLoadedImages, useRovingGroup, useTone } from "@iris/ui";
 import type { ViewProps } from "../ui/render";
 
 const TOOLS: { kind: MarkKind; label: string; icon: string; hint: string }[] = [
@@ -38,6 +38,10 @@ export function MarkUpView({ props }: ViewProps) {
   // whichever ink stands out on it.
   const accent = useTone("bad") ?? env.palette.accent;
   const ink = inkOn(accent);
+  // Each card's arrowhead has its own id: with two MarkUps on a page, a shared id would let one
+  // card's arrows borrow the other's marker. useId's colons are not valid in url(#...).
+  const headId = `iris-markup-head-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const tools = useRovingGroup({ count: TOOLS.length, active: TOOLS.findIndex((t) => t.kind === tool), onMove: (i) => setTool(TOOLS[i].kind) });
 
   useEffect(() => {
     const n = focusNote.current;
@@ -111,13 +115,14 @@ export function MarkUpView({ props }: ViewProps) {
   return (
     <div className="min-w-0">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div role="radiogroup" aria-label="Mark tool" className="inline-flex gap-0.5 rounded-full bg-muted/70 p-0.5">
-          {TOOLS.map((t) => (
+        <div role="radiogroup" aria-label="Mark tool" className="inline-flex gap-0.5 rounded-full bg-muted/70 p-0.5" {...tools.group}>
+          {TOOLS.map((t, i) => (
             <button
               key={t.kind}
               type="button"
               role="radio"
               aria-checked={tool === t.kind}
+              {...tools.item(i)}
               onClick={() => setTool(t.kind)}
               className={cn("iris-hit inline-flex h-7 items-center gap-1.5 rounded-full px-3 text-[12.5px] transition-colors", tool === t.kind ? "bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}
             >
@@ -157,7 +162,7 @@ export function MarkUpView({ props }: ViewProps) {
         {size ? (
           <svg className="pointer-events-none absolute inset-0 size-full" viewBox={`0 0 ${size.w} ${size.h}`} preserveAspectRatio="none" aria-hidden>
             <defs>
-              <marker id="iris-markup-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+              <marker id={headId} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
                 <path d="M0 0 L10 5 L0 10z" fill={accent} />
               </marker>
             </defs>
@@ -177,7 +182,7 @@ export function MarkUpView({ props }: ViewProps) {
                 return (
                   <g key={m.n}>
                     <line x1={m.x} y1={m.y} x2={m.x2} y2={m.y2} {...halo} />
-                    <line x1={m.x} y1={m.y} x2={m.x2} y2={m.y2} {...stroke} markerEnd="url(#iris-markup-head)" />
+                    <line x1={m.x} y1={m.y} x2={m.x2} y2={m.y2} {...stroke} markerEnd={`url(#${headId})`} />
                   </g>
                 );
               }

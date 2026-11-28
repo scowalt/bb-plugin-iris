@@ -3,7 +3,7 @@
 // nodes, and the page screenshot with each failing node boxed and numbered
 // (hovering a node lights its box and back). Reading lives in core/a11y.ts.
 
-import { Chip, Glyph, InlineError, Shimmer, cn, num, sampleUrl, str, useEnv } from "@iris/ui";
+import { Chip, Glyph, InlineError, Shimmer, cn, num, sampleUrl, str, useEnv, useRovingGroup } from "@iris/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Audit, type AuditNode, type AuditRule, type Impact, IMPACTS, groupRules, readAudit } from "../core/a11y";
 import { isPendingValue } from "../core/evaluate";
@@ -27,6 +27,7 @@ export function AccessibilityAuditView({ props }: ViewProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const audit = useMemo(() => readAudit(pending ? {} : props.report), [sig]);
   const [by, setBy] = useState<"impact" | "wcag">(props.group === "wcag" ? "wcag" : "impact");
+  const tabs = useRovingGroup({ count: 2, active: by === "impact" ? 0 : 1, onMove: (i) => setBy(i === 0 ? "impact" : "wcag") });
   const [only, setOnly] = useState<Impact | null>(null);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [hot, setHot] = useState<number | null>(null);
@@ -68,9 +69,9 @@ export function AccessibilityAuditView({ props }: ViewProps) {
       <Summary audit={audit} only={only} setOnly={setOnly} />
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted-foreground">
         <span className="min-w-0 truncate">{[audit.engine, audit.url.replace(/^https?:\/\//, ""), when(audit.when)].filter(Boolean).join(" · ")}</span>
-        <div className="inline-flex rounded-md bg-muted/70 p-0.5" role="tablist" aria-label="Group by">
-          {(["impact", "wcag"] as const).map((v) => (
-            <button key={v} type="button" role="tab" aria-selected={by === v} onClick={() => setBy(v)} className={cn("rounded px-2 py-0.5", by === v ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "hover:text-foreground")}>
+        <div className="inline-flex rounded-md bg-muted/70 p-0.5" role="tablist" aria-label="Group by" {...tabs.group}>
+          {(["impact", "wcag"] as const).map((v, i) => (
+            <button key={v} type="button" role="tab" id={`${tabs.id}-tab-${v}`} aria-selected={by === v} aria-controls={`${tabs.id}-panel`} {...tabs.item(i)} onClick={() => setBy(v)} className={cn("rounded px-2 py-0.5", by === v ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "hover:text-foreground")}>
               {v === "impact" ? "Impact" : "WCAG"}
             </button>
           ))}
@@ -85,7 +86,7 @@ export function AccessibilityAuditView({ props }: ViewProps) {
               </div>
             </div>
           ) : null}
-          <div className="min-w-0 space-y-3">
+          <div id={`${tabs.id}-panel`} role="tabpanel" aria-labelledby={`${tabs.id}-tab-${by}`} className="min-w-0 space-y-3">
             {!total ? (
               <div className="flex items-center gap-2 rounded-lg px-3 py-3 text-[13px]" style={{ background: `color-mix(in oklab, ${env.palette.tone.good} 12%, transparent)` }}>
                 <Glyph name="circle-check" size={16} color={env.palette.tone.good} />

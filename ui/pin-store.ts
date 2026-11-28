@@ -13,7 +13,6 @@ type Rpc = ReturnType<typeof useRpc<PinsContract>>;
 // One read per thread however many cards and panes ask, and every subscriber hears a change.
 const FRESH_MS = 30_000;
 const cache = new Map<string, { at: number; pins: Promise<Pin[]> }>();
-const listeners = new Map<string, Set<(pins: Pin[]) => void>>();
 
 function read(rpc: Rpc, threadId: string, fresh = false): Promise<Pin[]> {
   const hit = cache.get(threadId);
@@ -26,24 +25,71 @@ function read(rpc: Rpc, threadId: string, fresh = false): Promise<Pin[]> {
   return pins;
 }
 
-/** After a change: the next read goes to the server, once, however many cards then ask. */
-const signalAt = new Map<string, number>();
-function invalidate(threadId: string) {
-  const now = performance.now();
-  if (now - (signalAt.get(threadId) ?? -Infinity) < 500) return;
-  signalAt.set(threadId, now);
-  cache.delete(threadId);
+/**
+ * Who listens to each thread's pins. Every card in a thread mounts usePins, so one signal (a
+ * realtime change, the window's focus) must cost one read and one update per card, not one per
+ * card per card: only the thread's first subscriber, its leader, answers signals, and it hands the
+ * result to everyone. A thread's subscribers hear only pins that changed.
+ */
+export class PinHub {
+  private threads = new Map<string, { subs: Map<symbol, (pins: Pin[]) => void>; last: Pin[] | undefined }>();
+
+  /** Adds a subscriber; returns its token. */
+  join(threadId: string, fn: (pins: Pin[]) => void): symbol {
+    const token = Symbol(threadId);
+    let t = this.threads.get(threadId);
+    if (!t) this.threads.set(threadId, (t = { subs: new Map(), last: undefined }));
+    t.subs.set(token, fn);
+    return token;
+  }
+
+  leave(threadId: string, token: symbol) {
+    const t = this.threads.get(threadId);
+    if (!t) return;
+    t.subs.delete(token);
+    if (!t.subs.size) this.threads.delete(threadId);
+  }
+
+  /** The subscriber that answers this thread's signals: the oldest one still mounted. */
+  isLeader(threadId: string, token: symbol): boolean {
+    const t = this.threads.get(threadId);
+    return t !== undefined && t.subs.keys().next().value === token;
+  }
+
+  /** Threads anyone listens to, for a focus refresh. */
+  threadIds(): string[] {
+    return [...this.threads.keys()];
+  }
+
+  subscribers(threadId: string): number {
+    return this.threads.get(threadId)?.subs.size ?? 0;
+  }
+
+  /** Hands the thread's pins to each subscriber once; the same list again is not news. */
+  announce(threadId: string, pins: Pin[]) {
+    const t = this.threads.get(threadId);
+    if (!t || t.last === pins) return;
+    t.last = pins;
+    for (const fn of [...t.subs.values()]) fn(pins);
+  }
 }
+
+const hub = new PinHub();
 
 function announce(threadId: string, pins: Pin[]) {
   cache.set(threadId, { at: performance.now(), pins: Promise.resolve(pins) });
-  for (const fn of listeners.get(threadId) ?? []) fn(pins);
+  hub.announce(threadId, pins);
 }
 
-const refreshers = new Set<(fresh: boolean) => void>();
+/** The rpc each listened thread reads through, kept by its subscribers for the focus refresh. */
+const rpcs = new Map<string, Rpc>();
 if (typeof window !== "undefined") {
+  // One focus listener for the page: one fresh read per listened thread, shared by all its cards.
   addEventListener("focus", () => {
-    for (const fn of refreshers) fn(true);
+    for (const threadId of hub.threadIds()) {
+      const rpc = rpcs.get(threadId);
+      if (rpc) void read(rpc, threadId, true).then((p) => announce(threadId, p), () => undefined);
+    }
   });
 }
 
@@ -87,28 +133,28 @@ export async function ackAlert(rpc: Rpc, threadId: string, id?: string) {
 export function usePins(threadId: string | null): Pin[] | undefined {
   const rpc = useRpc<PinsContract>();
   const [pins, setPins] = useState<Pin[] | undefined>(undefined);
+  const token = useRef<symbol | null>(null);
   useRealtime("iris-pins", (payload) => {
     const id = (payload as { threadId?: unknown } | null)?.threadId;
-    if (!id || id !== threadId) return;
-    invalidate(threadId);
+    if (!id || id !== threadId || !token.current || !hub.isLeader(threadId, token.current)) return;
+    // Only the leader hears it, so every signal reads the server: a second change right after a first is never missed.
+    cache.delete(threadId);
     void read(rpc, threadId, true).then((p) => announce(threadId, p), () => undefined);
   });
   useEffect(() => {
     setPins(undefined);
     if (!threadId) return;
     let live = true;
-    const load = (fresh = false) => read(rpc, threadId, fresh).then((p) => live && setPins(p), () => undefined);
-    void load();
-    const set = listeners.get(threadId) ?? new Set();
-    const fn = (p: Pin[]) => setPins(p);
-    set.add(fn);
-    listeners.set(threadId, set);
-    refreshers.add(load);
+    const me = hub.join(threadId, (p) => live && setPins(p));
+    token.current = me;
+    rpcs.set(threadId, rpc);
+    // A late subscriber reads the cached list; it may already be what the others hold.
+    void read(rpc, threadId).then((p) => live && setPins(p), () => undefined);
     return () => {
       live = false;
-      set.delete(fn);
-      if (!set.size) listeners.delete(threadId);
-      refreshers.delete(load);
+      if (token.current === me) token.current = null;
+      hub.leave(threadId, me);
+      if (!hub.subscribers(threadId)) rpcs.delete(threadId);
     };
   }, [rpc, threadId]);
   return pins;

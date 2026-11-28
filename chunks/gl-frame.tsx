@@ -20,7 +20,7 @@ export function GlFrame({ title, height, slot, children, controls }: { title?: s
             </button>
           </div>
         ) : null}
-        {slot.live && controls ? <div className="absolute bottom-2 right-2 flex gap-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100">{controls}</div> : null}
+        {slot.live && controls ? <div className="absolute bottom-2 right-2 flex gap-1.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100 [@media(hover:none)]:opacity-100">{controls}</div> : null}
       </div>
     </figure>
   );

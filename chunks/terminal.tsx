@@ -3,7 +3,7 @@
 // forward feeds it only the new events, moving back replays from the start.
 // Before the first play the card shows the session's last screen.
 
-import { Glyph, Shimmer, cn, num, str, useEnv } from "@iris/ui";
+import { Glyph, Shimmer, cn, num, str, useEnv, useRovingGroup } from "@iris/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { spanStyle } from "../core/ansi";
 import { isPendingValue } from "../core/evaluate";
@@ -41,6 +41,7 @@ export function TerminalReplayView({ props }: ViewProps) {
   });
   const [started, setStarted] = useState(false);
   const loop = props.loop === true;
+  const speeds = useRovingGroup({ count: SPEEDS.length, active: SPEEDS.indexOf(speed), onMove: (i) => setSpeed(SPEEDS[i]) });
   const clock = useRef(time);
   clock.current = time;
 
@@ -53,11 +54,13 @@ export function TerminalReplayView({ props }: ViewProps) {
     else setTime((t) => Math.min(t, cast.duration));
   }, [cast, started]);
 
-  // autoplay starts once the cast has loaded and the reply has finished streaming.
+  // autoplay starts once the cast has loaded and the reply has finished streaming. With reduced
+  // motion asked for, the card keeps showing the last screen and waits for Play.
   const autoplayed = useRef(false);
   useEffect(() => {
     if (props.autoplay !== true || autoplayed.current || env.streaming || !cast.events.length) return;
     autoplayed.current = true;
+    if (reducedMotion()) return;
     setStarted(true);
     setTime(0);
     setPlaying(true);
@@ -218,13 +221,14 @@ export function TerminalReplayView({ props }: ViewProps) {
         >
           {speed}×
         </button>
-        <div className="flex shrink-0 items-center rounded-full p-0.5 ring-1 ring-border @max-lg/iris:hidden" role="radiogroup" aria-label="Speed">
-          {SPEEDS.map((s) => (
+        <div className="flex shrink-0 items-center rounded-full p-0.5 ring-1 ring-border @max-lg/iris:hidden" role="radiogroup" aria-label="Speed" {...speeds.group}>
+          {SPEEDS.map((s, i) => (
             <button
               key={s}
               type="button"
               role="radio"
               aria-checked={speed === s}
+              {...speeds.item(i)}
               onClick={() => setSpeed(s)}
               className={cn("h-6 rounded-full px-1.5 font-mono text-[11px] tabular-nums transition-colors", speed === s ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
             >

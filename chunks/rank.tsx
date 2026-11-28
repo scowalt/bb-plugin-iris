@@ -137,7 +137,8 @@ export function RankView({ props }: ViewProps) {
               </span>
               {o.detail ? <span className="mt-0.5 block text-xs text-muted-foreground">{o.detail}</span> : null}
             </span>
-            <span className="flex shrink-0 flex-col">
+            {/* Side by side: stacked, the two 44 px touch targets would overlap and a tap could move the wrong way. */}
+            <span className="flex shrink-0 flex-row gap-1">
               <button type="button" data-step="-1" disabled={k === 0} onClick={() => moveBy(k, -1, "button")} aria-label={`Move ${o.label} up`} className="iris-hit grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-state-hover hover:text-foreground disabled:opacity-30">
                 <Glyph name="chevron-up" size={14} />
               </button>

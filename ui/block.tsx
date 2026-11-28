@@ -2,7 +2,7 @@
 // state, saves that state per card, refreshes live cards, and draws the frame
 // with its toolbar (open in panel, source, copy, reset).
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isPluginSource, loadPluginData } from "../core/plugin-data";
 import type { Parsed } from "../core/data";
 import { isBbSource } from "../core/bb-data";
@@ -57,7 +57,48 @@ function sharedPluginRead(path: string, threadId: string | null, raw: boolean): 
   return result;
 }
 
+/** While a block streams, its source compiles and draws at most this often; the last chunk always draws. */
+export const STREAM_FRAME_MS = 60;
+
+/**
+ * When the next streamed source may draw: at once if the last draw is a frame old, else when that
+ * frame ends. Tokens arriving meanwhile don't push the draw back, so a fast stream still draws
+ * every frame instead of waiting for a pause.
+ */
+export function nextDrawIn(lastDrawAt: number, now: number, frameMs = STREAM_FRAME_MS): number {
+  return Math.max(0, lastDrawAt + frameMs - now);
+}
+
+/** The source to draw: the latest while it streams, at most once a frame; the final one at once. */
+function useStreamedSource(source: string, streaming: boolean): string {
+  const [shown, setShown] = useState(source);
+  const drawnAt = useRef(-Infinity);
+  useEffect(() => {
+    if (shown === source) return;
+    // Done streaming: the final source already draws; this only keeps the next stream's start current.
+    if (!streaming) {
+      setShown(source);
+      return;
+    }
+    const t = setTimeout(() => {
+      drawnAt.current = performance.now();
+      setShown(source);
+    }, nextDrawIn(drawnAt.current, performance.now()));
+    return () => clearTimeout(t);
+  }, [source, streaming, shown]);
+  return streaming ? shown : source;
+}
+
+/**
+ * A streaming message re-renders its block on every token. The card compiles and draws only when
+ * the throttled source changes; the tokens between cost one cheap render of this wrapper.
+ */
 export function IrisBlock(props: BlockProps) {
+  const source = useStreamedSource(props.source, props.streaming);
+  return <BlockBody {...props} source={source} />;
+}
+
+const BlockBody = memo(function BlockBody(props: BlockProps) {
   const { source, streaming, threadId, mode, stateKey } = props;
   const rpc = useRpc<RpcContract>();
   const palette = usePalette();
@@ -94,13 +135,30 @@ export function IrisBlock(props: BlockProps) {
   const runtimeRef = useRef<CardRuntime | null>(null);
   if (!runtimeRef.current) runtimeRef.current = new CardRuntime(program, { load: loader });
   const runtime = runtimeRef.current;
-  useEffect(() => {
-    if (runtime.program !== program) runtime.update(program);
-  }, [runtime, program]);
+  // A new program (a streamed chunk, a new source) reaches the runtime before this render draws,
+  // so the tree below draws once with it, not once stale and again after an effect. The update is
+  // idempotent (a StrictMode second render finds the program already set), and its own notice is
+  // not news to this block: it is the render already under way.
+  const ownUpdate = useRef(false);
+  if (runtime.program !== program) {
+    ownUpdate.current = true;
+    try {
+      runtime.update(program);
+    } finally {
+      ownUpdate.current = false;
+    }
+  }
   useSyncExternalStore(
-    useCallback((fn: () => void) => runtime.subscribe(fn), [runtime]),
+    useCallback(
+      (fn: () => void) =>
+        runtime.subscribe(() => {
+          if (!ownUpdate.current) fn();
+        }),
+      [runtime],
+    ),
     () => runtime.version,
   );
+  const version = runtime.version;
 
   // Saved state: restored once, written back after changes.
   const restored = useRef(false);
@@ -161,16 +219,19 @@ export function IrisBlock(props: BlockProps) {
       rpc.call("state_set", { key: stateKey, state: snapshot }).catch(() => undefined);
     }, 600);
     return () => clearTimeout(t);
-  });
+    // Only a change to the state (a new version) restarts the wait; other renders leave it running.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stateKey, ready, streaming, rpc, runtime, version]);
 
   // Live cards re-read their files while on screen.
   // A live Card re-reads every file; live components (LiveLog, LiveProgress) re-read
   // their own, wherever they render, including inside {list.map(...)}.
   const liveCard = useMemo(() => hasLiveCard(program.nodes), [program]);
   const [watching, setWatching] = useState(false);
+  // Live components register as they render; a render that registers one follows a state version.
   useEffect(() => {
     if (!watching && runtime.isWatching()) setWatching(true);
-  });
+  }, [watching, runtime, version]);
   const live = liveCard ? "card" : watching ? "parts" : null;
   const frame = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -192,7 +253,7 @@ export function IrisBlock(props: BlockProps) {
     () => ({ runtime, palette, mode, threadId, source, streaming, submit: props.submit, ...actions }),
     // runtime.version keeps consumers fresh after state changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [runtime, palette, mode, threadId, source, streaming, props.submit, actions, runtime.version],
+    [runtime, palette, mode, threadId, source, streaming, props.submit, actions, version],
   );
 
   // Drag surfaces (dividers, maps, drawing, boards) mark themselves data-iris-drag. Their touches
@@ -212,7 +273,7 @@ export function IrisBlock(props: BlockProps) {
   }, []);
 
   const [showSource, setShowSource] = useState(false);
-  const rootCard = firstCard(program.nodes);
+  const rootCard = useMemo(() => firstCard(program.nodes), [program]);
   const tools = props.bare ? null : (
     <Toolbar
       source={source}
@@ -225,7 +286,7 @@ export function IrisBlock(props: BlockProps) {
       streaming={streaming}
     />
   );
-  const empty = !program.nodes.some((n) => n.kind !== "text" || n.value.trim());
+  const empty = useMemo(() => !program.nodes.some((n) => n.kind !== "text" || n.value.trim()), [program]);
   let body: ReactNode;
   if (empty) body = <div className="iris-shimmer h-24 rounded-[14px]" aria-label="Loading card" />;
   else
@@ -251,7 +312,7 @@ export function IrisBlock(props: BlockProps) {
       </div>
     </EnvContext.Provider>
   );
-}
+});
 
 function jsonSafe(v: Record<string, unknown>): Record<string, unknown> {
   try {

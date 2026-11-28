@@ -83,28 +83,18 @@ export function ElementView({ node, scope }: { node: ElementNode; scope: Scope }
   coerce(spec, props);
   const textOnly = node.children.every((c) => c.kind === "text");
   let text: string | null = null;
+  let children: ReactNode = null;
   if (spec.children === "raw") text = rawText(node);
   else if (textOnly && (spec.children === "text" || spec.children === "markdown")) {
     text = spec.children === "text" ? collapse(node.children.map((c) => (c as { value: string }).value).join("")).trim() : dedent(node.children.map((c) => (c as { value: string }).value).join(""));
-  } else if (spec.children === "text" && !textOnly) {
-    // Text with {expressions} in it: evaluate to one string.
-    text = node.children
-      .map((c) => {
-        if (c.kind === "text") return collapse(c.value);
-        if (c.kind === "expr") {
-          try {
-            env.runtime.interp.steps = 0;
-            return toText(env.runtime.interp.eval(c.expr, scope));
-          } catch {
-            return "";
-          }
-        }
-        return "";
-      })
-      .join("")
-      .trim();
   }
-  const children = spec.children === "raw" || spec.children === "none" ? null : renderNodes(node.children, scope, spec.children !== "text");
+  if (spec.children === "text" && !textOnly) {
+    // Text with {expressions} in it: each expression evaluates once, for both the one string
+    // (text) and the drawn children, rather than once for each.
+    const parts = textParts(node.children, scope, env.runtime.interp);
+    text = parts.text;
+    children = parts.children;
+  } else if (spec.children !== "raw" && spec.children !== "none") children = renderNodes(node.children, scope, spec.children !== "text");
   return (
     <Boundary label={spec.name} at={node.start}>
       <View props={props} node={node} scope={scope} spec={spec} text={text}>
@@ -112,6 +102,37 @@ export function ElementView({ node, scope }: { node: ElementNode; scope: Scope }
       </View>
     </Boundary>
   );
+}
+
+type Interp = ReturnType<typeof useEnv>["runtime"]["interp"];
+
+/**
+ * The children of a text component that mixes text and {expressions}: the plain string, and the
+ * same children drawn as NodeView would draw them (text collapsed, values rendered, a failing
+ * expression as its own error), from one evaluation of each expression.
+ */
+function textParts(nodes: Node[], scope: Scope, interp: Interp): { text: string; children: ReactNode[] } {
+  let text = "";
+  const children = nodes.map((c, k) => {
+    const key = `${c.start}:${k}`;
+    if (c.kind === "text") {
+      const t = collapse(c.value);
+      text += t;
+      return t.trim() ? <Fragment key={key}>{t}</Fragment> : null;
+    }
+    if (c.kind === "expr") {
+      try {
+        interp.steps = 0;
+        const value = interp.eval(c.expr, scope);
+        text += toText(value);
+        return <Fragment key={key}>{renderValue(value)}</Fragment>;
+      } catch (cause) {
+        return <InlineError key={key} error={asIrisError(cause, c)} />;
+      }
+    }
+    return <ElementView key={key} node={c} scope={scope} />;
+  });
+  return { text: text.trim(), children };
 }
 
 function rawText(node: ElementNode): string {

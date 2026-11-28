@@ -2,7 +2,7 @@
 // ErDiagram and QueryPlan. Parsing lives in core/http.ts, core/schema.ts and
 // core/queryplan.ts; these views only draw. Colors come from the palette.
 
-import { Chip, Glyph, InlineError, Shimmer, cn, num, str, useEnv } from "@iris/ui";
+import { Chip, Glyph, InlineError, Shimmer, cn, num, str, useEnv, useRovingGroup } from "@iris/ui";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { isPendingValue, toText } from "../core/evaluate";
 import { formatBytes } from "../core/format";
@@ -49,14 +49,16 @@ export function ms(n: number | null | undefined): string {
 const count = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}k` : String(Math.round(n)));
 
 function Segments<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { id: T; label: string }[]; label: string }) {
+  const tabs = useRovingGroup({ count: options.length, active: options.findIndex((o) => o.id === value), onMove: (i) => onChange(options[i].id) });
   return (
-    <div className="iris-scroll-x flex max-w-full shrink-0 overflow-x-auto rounded-full bg-muted/70 p-0.5 text-[12px]" role="tablist" aria-label={label}>
-      {options.map((o) => (
+    <div className="iris-scroll-x flex max-w-full shrink-0 overflow-x-auto rounded-full bg-muted/70 p-0.5 text-[12px]" role="tablist" aria-label={label} {...tabs.group}>
+      {options.map((o, i) => (
         <button
           key={o.id}
           type="button"
           role="tab"
           aria-selected={value === o.id}
+          {...tabs.item(i)}
           onClick={() => onChange(o.id)}
           className={cn("inline-flex h-7 shrink-0 items-center rounded-full px-2.5", FOCUS, value === o.id ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}
         >

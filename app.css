@@ -1,6 +1,8 @@
 /*
  * Iris styles beyond Tailwind utilities. bb appends this file unscoped, so
- * every rule sits under [data-iris-root]. Every color is a theme token or is
+ * every rule sits under [data-iris-root] (a card), or for the few that Iris's
+ * controls outside a card need too (pins, their chip, the home page), under
+ * [data-iris-chrome]. Every color is a theme token or is
  * derived from one (ui/palette.ts sets --iris-accent from the theme's primary).
  * No gradients, no rainbow: one accent, quiet surfaces.
  */
@@ -63,7 +65,8 @@
 [data-iris-root] .iris-pulse {
   animation: iris-pulse 1.8s ease-in-out infinite;
 }
-[data-iris-root] .iris-spin {
+[data-iris-root] .iris-spin,
+[data-iris-chrome] .iris-spin {
   animation: iris-spin 1s linear infinite;
 }
 
@@ -77,7 +80,9 @@
 }
 
 /* Loading placeholders. */
-[data-iris-root] .iris-shimmer {
+[data-iris-root] .iris-shimmer,
+[data-iris-chrome] .iris-shimmer,
+[data-iris-chrome].iris-shimmer {
   background: var(--muted);
   animation: iris-breathe 1.6s ease-in-out infinite;
 }
@@ -212,19 +217,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-iris-root] .iris-edge,
-  [data-iris-root] .iris-glyph-alive,
-  [data-iris-root] .iris-pulse,
-  [data-iris-root] .iris-spin,
-  [data-iris-root] .iris-shimmer {
-    animation: none !important;
-  }
-  [data-iris-root] .iris-bar {
-    transition: none !important;
-  }
-}
-
 /* Math: KaTeX sits in the card's text color; display formulas scroll, never overflow. */
 [data-iris-root] .iris-math-display .katex-display {
   margin: 0.25em 0;
@@ -246,12 +238,6 @@
   }
   to {
     left: 100%;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  [data-iris-root] .iris-progress-run,
-  [data-iris-root] .iris-progress-indeterminate {
-    animation: none !important;
   }
 }
 
@@ -288,25 +274,10 @@
     transform: translateY(4px);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  [data-iris-root] .iris-step-in,
-  [data-iris-root] .iris-spin-slow {
-    animation: none !important;
-  }
-  [data-iris-root] .iris-flip-inner {
-    transition: none !important;
-  }
-}
 
 @keyframes iris-breathe {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.45; }
-}
-@media (prefers-reduced-motion: reduce) {
-  [data-iris-root] .iris-edge,
-  [data-iris-root] .iris-progress-run {
-    animation: none !important;
-  }
 }
 
 /* TerminalReplay: the cursor blinks while a session plays. */
@@ -318,18 +289,38 @@
     opacity: 0;
   }
 }
+
+/* Reduced motion: every Iris animation and eased transition stops, in one place. */
 @media (prefers-reduced-motion: reduce) {
-  [data-iris-root] .iris-caret {
+  [data-iris-root] .iris-edge,
+  [data-iris-root] .iris-glyph-alive,
+  [data-iris-root] .iris-pulse,
+  [data-iris-root] .iris-spin,
+  [data-iris-root] .iris-spin-slow,
+  [data-iris-root] .iris-shimmer,
+  [data-iris-root] .iris-progress-run,
+  [data-iris-root] .iris-progress-indeterminate,
+  [data-iris-root] .iris-step-in,
+  [data-iris-root] .iris-caret,
+  [data-iris-chrome] .iris-spin,
+  [data-iris-chrome] .iris-shimmer,
+  [data-iris-chrome].iris-shimmer {
     animation: none !important;
+  }
+  [data-iris-root] .iris-bar,
+  [data-iris-root] .iris-flip-inner {
+    transition: none !important;
   }
 }
 
 /* Touch: small controls keep their look but take a 44 px tall target, and fields grow to 40 px. */
 @media (pointer: coarse) {
-  [data-iris-root] .iris-hit {
+  [data-iris-root] .iris-hit,
+  [data-iris-chrome] .iris-hit {
     position: relative;
   }
-  [data-iris-root] .iris-hit::after {
+  [data-iris-root] .iris-hit::after,
+  [data-iris-chrome] .iris-hit::after {
     content: "";
     position: absolute;
     inset: min(0px, calc((100% - 44px) / 2)) 0;

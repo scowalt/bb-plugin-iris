@@ -3,7 +3,7 @@
 // highlights its lines in bb's own source viewer and shows a markdown note.
 
 import { experimental_SourceCode as SourceCode } from "@get-bb/plugin-sdk/app";
-import { Chip, Glyph, Prose, Shimmer, cn, num, str, useEnv } from "@iris/ui";
+import { Chip, Glyph, Prose, Shimmer, cn, num, str, useEnv, useRovingGroup } from "@iris/ui";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { isPendingValue } from "../core/evaluate";
 import { normalizeTour, type TourStep } from "../core/tour";
@@ -71,6 +71,8 @@ export function CodeTourView({ props, node }: ViewProps) {
   const height = Math.max(120, Math.min(900, num(props.height) ?? 280));
   const title = str(props.title);
   const list = useRef<HTMLDivElement | null>(null);
+  // The step list is one Tab stop; arrow keys move through it (down and up once it stands as a column).
+  const tabs = useRovingGroup({ count: items.length, active: at, orientation: "both", onMove: (k) => setSaved(k) });
 
   // Keep the active step in view in the step list.
   useEffect(() => {
@@ -115,13 +117,16 @@ export function CodeTourView({ props, node }: ViewProps) {
         }
       />
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 @[620px]:grid-cols-[minmax(170px,210px)_minmax(0,1fr)]">
-        <div ref={list} role="tablist" aria-label="Steps" className="iris-scroll-x flex min-w-0 gap-1.5 overflow-x-auto @[620px]:max-h-[420px] @[620px]:flex-col @[620px]:overflow-y-auto @[620px]:overflow-x-visible">
+        <div ref={list} role="tablist" aria-label="Steps" {...tabs.group} className="iris-scroll-x flex min-w-0 gap-1.5 overflow-x-auto @[620px]:max-h-[420px] @[620px]:flex-col @[620px]:overflow-y-auto @[620px]:overflow-x-visible">
           {items.map((s, k) => (
             <button
               key={k}
               type="button"
               role="tab"
+              id={`${tabs.id}-tab-${k}`}
               aria-selected={k === at}
+              aria-controls={`${tabs.id}-panel`}
+              {...tabs.item(k)}
               data-step={k}
               onClick={() => go(k)}
               className={cn(
@@ -142,7 +147,7 @@ export function CodeTourView({ props, node }: ViewProps) {
             </button>
           ))}
         </div>
-        <div key={at} className="iris-step-in flex min-w-0 flex-col gap-2.5">
+        <div key={at} id={`${tabs.id}-panel`} role="tabpanel" aria-labelledby={`${tabs.id}-tab-${at}`} className="iris-step-in flex min-w-0 flex-col gap-2.5">
           {step.note ? <Prose text={step.note} className="text-[13.5px]" /> : null}
           <div className="min-w-0 overflow-hidden rounded-[10px] bg-muted/30 ring-1 ring-border">
             <div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-1.5 text-xs">

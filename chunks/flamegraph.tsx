@@ -29,13 +29,25 @@ function hashOf(s: string): number {
   return Math.abs(h);
 }
 
+function signature(v: unknown): string {
+  if (typeof v === "string") return v;
+  try {
+    return JSON.stringify(v) ?? "";
+  } catch {
+    return String(v);
+  }
+}
+
 export function FlamegraphView({ props }: ViewProps) {
   const pending = isPendingValue(props.profile);
-  const model = useMemo(() => (pending ? null : parseProfile(props.profile, props.unit)), [pending, props.profile, props.unit]);
-  // A new profile starts unzoomed: the key gives Flame fresh state for every new model.
-  const key = useMemo(() => `${Math.random()}`, [model]);
+  // The profile's content, not its object: a card re-evaluates props on every state change, and a
+  // fresh but equal profile must keep the zoom and search the person set.
+  const sig = pending ? "" : `${hashOf(signature(props.profile))}:${String(props.unit ?? "")}`;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const model = useMemo(() => (pending ? null : parseProfile(props.profile, props.unit)), [pending, sig]);
+  // A new profile starts unzoomed: the key gives Flame fresh state for every new profile.
   if (!model) return <Shimmer className="h-56" />;
-  return <Flame key={key} model={model} title={str(props.title)} />;
+  return <Flame key={sig} model={model} title={str(props.title)} />;
 }
 
 interface Placed {

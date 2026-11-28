@@ -3,7 +3,7 @@
 // keeps refreshing while the chat scrolls on. A pin holds a card, or follows a file the agent
 // rewrites. Pins follow the thread across devices.
 import { experimental_InfoSection as InfoSection, experimental_useThreadContextKind, useBbNavigate, useRpc, type ExperimentalThreadContextSegmentProps } from "@get-bb/plugin-sdk/app";
-import { useState, type MouseEvent } from "react";
+import { useRef, useState, type MouseEvent } from "react";
 import { alertText, needsAttention, type Pin } from "../core/pins";
 import type { PinsContract } from "../shared/pins-rpc";
 import { copyCardImage, IrisBlock } from "./block";
@@ -11,16 +11,25 @@ import { type FileCardState, shortHash, useFileCard } from "./file-card";
 import { ackAlert, unpin, useAllPins, usePins } from "./pin-store";
 import { toneColor, usePalette } from "./palette";
 import { Glyph, cn } from "./views/kit";
+import { useInView } from "./timers";
 
-/** A pin's card: its own source, or its file's latest content (the last good one through a failed read). */
-function usePinSource(threadId: string, pin: Pin): FileCardState {
-  const fromFile = useFileCard(threadId, pin.file ?? null);
+/**
+ * Iris's own controls outside a card (pins, their chip, the home page) carry data-iris-chrome, so
+ * app.css gives them what cards get: 44 px touch targets, loading shimmer, the spinner. It is not a
+ * card root, so the card hairline (computed on the outermost [data-iris-root]) is left alone.
+ */
+const CHROME = { "data-iris-chrome": "" } as const;
+
+/** A pin's card: its own source, or its file's latest content (the last good one through a failed read). Files are read only while the pin shows. */
+function usePinSource(threadId: string, pin: Pin, showing: boolean): FileCardState {
+  const fromFile = useFileCard(threadId, pin.file ?? null, showing);
   return pin.file ? fromFile : { source: pin.source ?? null, error: null };
 }
 
 function PinnedCard({ threadId, pin }: { threadId: string; pin: Pin }) {
   const rpc = useRpc<PinsContract>();
-  const { source, error } = usePinSource(threadId, pin);
+  const box = useRef<HTMLElement | null>(null);
+  const { source, error } = usePinSource(threadId, pin, useInView(box, "200px"));
   const [drawing, setDrawing] = useState(false);
   const copyImage = (e: MouseEvent<HTMLButtonElement>) => {
     const root = e.currentTarget.closest(".iris-pinned")?.querySelector<HTMLElement>("[data-iris-root]");
@@ -30,7 +39,7 @@ function PinnedCard({ threadId, pin }: { threadId: string; pin: Pin }) {
   };
   const attention = needsAttention(pin);
   return (
-    <section className="iris-pinned min-w-0" aria-label={`Pinned: ${pin.title}`} data-attention={attention ? "" : undefined}>
+    <section ref={box} {...CHROME} className="iris-pinned min-w-0" aria-label={`Pinned: ${pin.title}`} data-attention={attention ? "" : undefined}>
       {attention ? <AlertBar threadId={threadId} pin={pin} /> : null}
       <div className="mb-1 flex min-w-0 items-center gap-1.5 px-0.5 text-xs text-muted-foreground">
         <Glyph name={pin.by === "agent" ? "bot" : "pin"} size={12} className="shrink-0" />
@@ -40,7 +49,7 @@ function PinnedCard({ threadId, pin }: { threadId: string; pin: Pin }) {
         </span>
         {source ? (
           <button type="button" onClick={copyImage} disabled={drawing} aria-label={`Copy ${pin.title} as an image`} title="Copy as image" className="iris-hit grid size-6 shrink-0 place-items-center rounded-md hover:bg-state-hover hover:text-foreground">
-            <Glyph name={drawing ? "loader-circle" : "image"} size={12} className={drawing ? "animate-spin" : undefined} />
+            <Glyph name={drawing ? "loader-circle" : "image"} size={12} className={drawing ? "iris-spin" : undefined} />
           </button>
         ) : null}
         <button type="button" onClick={() => void unpin(rpc, threadId, pin.id)} aria-label={`Unpin ${pin.title}`} className="iris-hit inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 hover:bg-state-hover hover:text-foreground">
@@ -121,7 +130,7 @@ export function PinnedHome() {
   const threads = useAllPins();
   const navigate = useBbNavigate();
   const [all, setAll] = useState(false);
-  if (!threads) return <div className="iris-shimmer h-16 rounded-[14px]" aria-label="Loading pinned cards" />;
+  if (!threads) return <div {...CHROME} className="iris-shimmer h-16 rounded-[14px]" aria-label="Loading pinned cards" />;
   const total = threads.reduce((n, t) => n + t.pins.length, 0);
   if (!total) return <p className="text-sm text-muted-foreground">Pin a card from its toolbar and it stays here, live, with every other thread's pins.</p>;
   let left = all ? Infinity : HOME_FIRST;
@@ -132,7 +141,7 @@ export function PinnedHome() {
     return [{ ...t, pins }];
   });
   return (
-    <div className="@container/pinhome flex min-w-0 flex-col gap-5">
+    <div {...CHROME} className="@container/pinhome flex min-w-0 flex-col gap-5">
       {shown.map((t) => (
         <section key={t.threadId} className="flex min-w-0 flex-col gap-2" aria-label={`Pinned in ${t.title}`}>
           <button
@@ -168,18 +177,20 @@ export function PinnedChip({ threadId, isExpanded, onToggle }: ExperimentalThrea
   if (!pins?.length) return null;
   const alerting = pins.filter(needsAttention).length;
   return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={isExpanded}
-      title={isExpanded ? "Hide the pinned cards" : alerting ? pins.filter(needsAttention).map(alertText).join(", ") : pins.map((p) => p.title).join(", ")}
-      className={cn("iris-hit inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-state-hover hover:text-foreground", isExpanded && "bg-state-active text-foreground")}
-    >
-      <Glyph name={alerting ? "bell-ring" : "pin"} size={12} color={alerting ? warn : undefined} />
-      {pins.length} pinned
-      {alerting ? <span className="font-medium text-foreground">· {alerting === 1 ? "1 alert" : `${alerting} alerts`}</span> : null}
-      <Glyph name="chevron-down" size={12} className={cn("transition-transform", isExpanded && "rotate-180")} />
-    </button>
+    <span {...CHROME} className="contents">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isExpanded}
+        title={isExpanded ? "Hide the pinned cards" : alerting ? pins.filter(needsAttention).map(alertText).join(", ") : pins.map((p) => p.title).join(", ")}
+        className={cn("iris-hit inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:bg-state-hover hover:text-foreground", isExpanded && "bg-state-active text-foreground")}
+      >
+        <Glyph name={alerting ? "bell-ring" : "pin"} size={12} color={alerting ? warn : undefined} />
+        {pins.length} pinned
+        {alerting ? <span className="font-medium text-foreground">· {alerting === 1 ? "1 alert" : `${alerting} alerts`}</span> : null}
+        <Glyph name="chevron-down" size={12} className={cn("transition-transform", isExpanded && "rotate-180")} />
+      </button>
+    </span>
   );
 }
 
@@ -187,7 +198,7 @@ export function PinnedChip({ threadId, isExpanded, onToggle }: ExperimentalThrea
 export function PinnedChipDetails({ threadId, isExpanded }: ExperimentalThreadContextSegmentProps) {
   if (!isExpanded) return null;
   return (
-    <div className="max-h-[min(55vh,560px)] min-w-0 overflow-y-auto overscroll-contain px-1 pt-2 pb-1">
+    <div className="max-h-[min(55dvh,560px)] min-w-0 overflow-y-auto overscroll-contain px-1 pt-2 pb-1">
       <PinnedSection threadId={threadId} />
     </div>
   );

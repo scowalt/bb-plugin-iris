@@ -7,7 +7,7 @@ import { isPendingValue, toText } from "../../core/evaluate";
 import { useEnv } from "../env";
 import { assignColors, type Palette } from "../palette";
 import type { ViewProps } from "../render";
-import { Shimmer, cn, fmt, num, str } from "./kit";
+import { Shimmer, cn, fmt, num, str, useRovingGroup } from "./kit";
 
 interface Series {
   key: string;
@@ -16,7 +16,7 @@ interface Series {
   values: (number | null)[];
 }
 
-interface Model {
+export interface Model {
   xs: unknown[];
   series: Series[];
 }
@@ -121,10 +121,19 @@ export function ChartView({ props }: ViewProps) {
   const [view, setView] = useState<"chart" | "table">("chart");
   const [ref, width] = useWidth();
   const pending = isPendingValue(props.data) || isPendingValue(props.values);
-  const model = useMemo(() => (pending ? { xs: [], series: [] } : buildModel(props, palette)), [props, palette, pending]);
+  // Keyed on the values the model reads, not the props object, which is new on every render.
+  const model = useMemo(
+    () => (pending ? { xs: [], series: [] } : buildModel(props, palette)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [props.values, props.labels, props.data, sig(props.x), sig(props.y), sig(props.series), props.unit, palette, pending],
+  );
   const type = str(props.type) ?? "line";
   const height = Math.max(120, Math.min(560, num(props.height) ?? 220));
   const brush = useBrush(props, model.xs, type);
+  const views = ["chart", "table"] as const;
+  const tabs = useRovingGroup({ count: views.length, active: views.indexOf(view), onMove: (i) => setView(views[i]) });
+  const panelId = `${tabs.id}-panel`;
+  const tabId = (i: number) => `${tabs.id}-tab-${i}`;
   if (pending) return <Shimmer className="h-[220px]" />;
   if (!model.series.length || !model.xs.length) return <div className="rounded-lg bg-muted/40 py-8 text-center text-xs text-muted-foreground">No data to chart</div>;
   const legend = props.legend === true || (props.legend !== false && model.series.length > 1 && type !== "pie" && type !== "donut");
@@ -141,7 +150,7 @@ export function ChartView({ props }: ViewProps) {
           ))}
         </div>
       ) : null}
-      <div ref={ref} className="min-w-0">
+      <div ref={ref} id={panelId} role="tabpanel" aria-labelledby={tabId(views.indexOf(view))} className="min-w-0">
         {view === "table" ? (
           <ChartTable model={model} format={props.format} xFormat={props.xFormat} span={span} />
         ) : type === "pie" || type === "donut" ? (
@@ -170,9 +179,9 @@ export function ChartView({ props }: ViewProps) {
             <span className="mr-auto text-[11.5px] text-muted-foreground @max-lg/iris:hidden">Drag across the chart to select a range</span>
           )
         ) : null}
-        <div className="inline-flex shrink-0 rounded-md bg-muted/70 p-0.5 text-[11.5px]" role="tablist" aria-label="View">
-          {(["chart", "table"] as const).map((v) => (
-            <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)} className={cn("iris-hit rounded px-2 py-0.5 capitalize", view === v ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}>
+        <div className="inline-flex shrink-0 rounded-md bg-muted/70 p-0.5 text-[11.5px]" role="tablist" aria-label="View" {...tabs.group}>
+          {views.map((v, i) => (
+            <button key={v} type="button" role="tab" id={tabId(i)} aria-controls={panelId} aria-selected={view === v} {...tabs.item(i)} onClick={() => setView(v)} className={cn("iris-hit rounded px-2 py-0.5 capitalize", view === v ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}>
               {v}
             </button>
           ))}
@@ -214,13 +223,29 @@ function ChartTable({ model, format, xFormat, span }: { model: Model; format: un
   );
 }
 
-function Cartesian({ props, model, type, width, height, brush }: { props: Record<string, unknown>; model: Model; type: string; width: number; height: number; brush: Brush | null }) {
-  const env = useEnv();
-  const gid = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const [hover, setHover] = useState<number | null>(null);
-  // A drag across the plot: where it started (index and px) and whether it has moved enough to count.
-  const drag = useRef<{ a: number; x0: number; moved: boolean; last: number } | null>(null);
-  const brushed = useRef(false);
+/** Data written inline in a block is a new object on every render; geometry keys on what it says. */
+function sig(v: unknown): unknown {
+  if (v == null || typeof v !== "object") return v;
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return v;
+  }
+}
+
+type Annotation = { x?: unknown; y?: unknown; label?: unknown; tone?: unknown };
+type BarShape = { k: number; x: number; y: number; w: number; h: number; r: number };
+type SeriesShape =
+  | { kind: "bars"; key: string; color: string; bars: BarShape[] }
+  | { kind: "dots"; key: string; color: string; dots: { k: number; cx: number; cy: number }[] }
+  | { kind: "line"; key: string; color: string; si: number; line: string; area: string | null; pts: [number, number, number][] }
+  | { kind: "none"; key: string };
+
+/**
+ * Everything about a cartesian chart that doesn't change with the pointer: the value range, ticks,
+ * label sizes, annotation rows and every series' shapes. Hover and keyboard moves reuse it.
+ */
+function cartesianGeometry(props: Record<string, unknown>, model: Model, type: string, width: number, height: number, annotations: Annotation[]) {
   const horizontal = type === "hbar";
   const bars = type === "bar" || horizontal;
   const stacked = props.stacked === true && (bars || type === "area");
@@ -272,9 +297,6 @@ function Cartesian({ props, model, type, width, height, brush }: { props: Record
   // Label every k-th x so labels never touch: horizontal axes need room for the longest one.
   const labelPx = horizontal ? 23 : Math.max(46, Math.min(14, Math.max(...model.xs.map((x) => fmt(x, props.xFormat).length))) * 6.4 + 14);
   const every = Math.max(1, Math.ceil((n * labelPx) / (horizontal ? plotH : plotW)));
-  const highlight = props.highlight != null ? model.xs.findIndex((x) => toText(x) === toText(props.highlight)) : -1;
-  const active = hover ?? (highlight >= 0 ? highlight : null);
-  const annotations = (Array.isArray(props.annotations) ? props.annotations : []) as { x?: unknown; y?: unknown; label?: unknown; tone?: unknown }[];
   // Labels of x annotations drop to a second (third...) line when they would overlap another label,
   // including a y annotation's label at the right edge; labels with no room left inside the plot are hidden.
   const labelRow = new Map<number, number>();
@@ -317,6 +339,93 @@ function Cartesian({ props, model, type, width, height, brush }: { props: Record
         labelRow.set(e.k, -1);
       });
   }
+  // Annotations, laid out once: an x line with its label, or a y line.
+  const notes = annotations.map((a) => {
+    const idx = a.x != null ? model.xs.findIndex((x) => toText(x) === toText(a.x)) : -1;
+    if (idx >= 0 && !horizontal) {
+      const x = pos(idx);
+      const shown = xLabel(x, toText(a.label));
+      return { kind: "x" as const, x, shown, left: labelLeft(x, textWidth(shown) + 6) };
+    }
+    if (a.y != null) return { kind: "y" as const, yv: val(Number(a.y)) };
+    return null;
+  });
+
+  const stackBase = new Array(n).fill(0);
+  const stackNeg = new Array(n).fill(0);
+  const barW = Math.max(2, Math.min(42, (band * 0.72) / (stacked ? 1 : model.series.length)));
+  const shapes: SeriesShape[] = model.series.map((s, si) => {
+    if (bars) {
+      const list: BarShape[] = [];
+      s.values.forEach((v, k) => {
+        if (v == null) return;
+        let a: number;
+        let b: number;
+        if (stacked) {
+          const base = v >= 0 ? stackBase[k] : stackNeg[k];
+          a = val(base);
+          b = val(base + v);
+          if (v >= 0) stackBase[k] += v;
+          else stackNeg[k] += v;
+        } else {
+          a = val(Math.max(lo, 0));
+          b = val(v);
+        }
+        const offset = stacked ? -barW / 2 : -((model.series.length * barW) / 2) + si * barW;
+        const c = pos(k) + offset;
+        const r = Math.min(4, barW / 2);
+        list.push(
+          horizontal
+            ? { k, x: Math.min(a, b), y: c + 1, w: Math.max(1, Math.abs(b - a)), h: Math.max(1, barW - 2), r }
+            : { k, x: c + 1, y: Math.min(a, b), w: Math.max(1, barW - 2), h: Math.max(1, Math.abs(b - a)), r },
+        );
+      });
+      return { kind: "bars", key: s.key, color: s.color, bars: list };
+    }
+    if (type === "scatter") {
+      const dots: { k: number; cx: number; cy: number }[] = [];
+      s.values.forEach((v, k) => v != null && dots.push({ k, cx: pos(k), cy: val(v) }));
+      return { kind: "dots", key: s.key, color: s.color, dots };
+    }
+    // line / area
+    const pts: [number, number, number][] = [];
+    s.values.forEach((v, k) => {
+      if (v == null) return;
+      let y = v;
+      if (stacked) {
+        stackBase[k] += v;
+        y = stackBase[k];
+      }
+      pts.push([pos(k), val(y), k]);
+    });
+    if (!pts.length) return { kind: "none", key: s.key };
+    const line = pts.map(([x, y], k) => `${k ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+    const showArea = type === "area" || (model.series.length === 1 && type === "line");
+    const area = showArea ? `${line} L${pts[pts.length - 1][0]} ${val(Math.max(lo, 0))} L${pts[0][0]} ${val(Math.max(lo, 0))} Z` : null;
+    return { kind: "line", key: s.key, color: s.color, si, line, area, pts };
+  });
+  return { horizontal, bars, stacked, n, lo, hi, yt, L, R, T, B, W, H, plotW, plotH, val, band, pos, every, labelRow, notes, shapes };
+}
+
+function Cartesian({ props, model, type, width, height, brush }: { props: Record<string, unknown>; model: Model; type: string; width: number; height: number; brush: Brush | null }) {
+  const env = useEnv();
+  const gid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const [hover, setHover] = useState<number | null>(null);
+  // The point the arrow keys are on while the chart has focus.
+  const [kbd, setKbd] = useState<number | null>(null);
+  // A drag across the plot: where it started (index and px) and whether it has moved enough to count.
+  const drag = useRef<{ a: number; x0: number; moved: boolean; last: number } | null>(null);
+  const brushed = useRef(false);
+  const annotations = (Array.isArray(props.annotations) ? props.annotations : []) as Annotation[];
+  const annotationsKey = sig(annotations);
+  const geo = useMemo(
+    () => cartesianGeometry(props, model, type, width, height, annotations),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [model, type, width, height, props.stacked, props.yMin, props.yMax, sig(props.format), sig(props.xFormat), annotationsKey],
+  );
+  const { horizontal, bars, stacked, n, lo, yt, L, R, T, W, H, plotW, plotH, val, band, pos, every, labelRow, notes, shapes } = geo;
+  const highlight = props.highlight != null ? model.xs.findIndex((x) => toText(x) === toText(props.highlight)) : -1;
+  const active = hover ?? kbd ?? (highlight >= 0 ? highlight : null);
 
   const nearest = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -352,105 +461,79 @@ function Cartesian({ props, model, type, width, height, brush }: { props: Record
     brushed.current = Boolean(drag.current?.moved);
     drag.current = null;
   };
+  const clickPoint = (k: number) => {
+    if (props.onPointClick != null) env.run(props.onPointClick, [{ x: model.xs[k], index: k, values: Object.fromEntries(model.series.map((s) => [s.key, s.values[k]])) }]);
+  };
+  // The keyboard reads the chart point by point: arrows step, Home and End jump, Enter clicks.
+  const onKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    const k = scrubIndex(e.key, kbd ?? hover ?? (highlight >= 0 ? highlight : null), n);
+    if (k !== null) {
+      e.preventDefault();
+      setHover(null);
+      setKbd(k);
+      return;
+    }
+    if ((e.key === "Enter" || e.key === " ") && active != null) {
+      e.preventDefault();
+      clickPoint(active);
+    }
+  };
   const span = brush?.span ?? null;
   const inSpan = (k: number) => !span || (k >= span[0] && k <= span[1]);
   // The brushed band reaches halfway to the neighboring x on each side.
   const half = bars ? band / 2 : n > 1 ? plotW / (n - 1) / 2 : plotW / 2;
   const spanX = span ? [Math.max(L, pos(span[0]) - half), Math.min(L + plotW, pos(span[1]) + half)] : null;
 
-  const stackBase = new Array(n).fill(0);
-  const stackNeg = new Array(n).fill(0);
-  const barW = Math.max(2, Math.min(42, (band * 0.72) / (stacked ? 1 : model.series.length)));
-
-  return (
-    <svg
-      width="100%"
-      height={H}
-      viewBox={`0 0 ${W} ${H}`}
-      className="iris-chart block select-none overflow-visible"
-      role="img"
-      aria-label={`${type} chart of ${model.series.map((s) => s.label).join(", ")}`}
-      style={brush ? { touchAction: "pan-y", cursor: "crosshair" } : undefined}
-      onPointerMove={onMove}
-      data-iris-drag={brush ? "" : undefined}
-      onPointerDown={onDown}
-      onPointerUp={onUp}
-      onPointerCancel={onUp}
-      onPointerLeave={() => setHover(null)}
-      onDoubleClick={brush ? () => brush.set(null) : undefined}
-      onClick={() => {
-        if (brushed.current) return void (brushed.current = false);
-        if (props.onPointClick != null && active != null) env.run(props.onPointClick, [{ x: model.xs[active], index: active, values: Object.fromEntries(model.series.map((s) => [s.key, s.values[active]])) }]);
-      }}
-    >
-      <defs>
-        {model.series.map((s, k) => (
-          <linearGradient key={k} id={`${gid}-a${k}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor={s.color} stopOpacity={stacked ? 0.42 : 0.1} />
-            <stop offset="1" stopColor={s.color} stopOpacity={stacked ? 0.42 : 0.1} />
-          </linearGradient>
+  // What doesn't move with the pointer is built once per geometry, so hovering redraws only the overlays.
+  const axes = useMemo(
+    () => (
+      <>
+        {/* value grid */}
+        {yt.map((t) => (
+          <g key={t}>
+            {horizontal ? (
+              <>
+                <line x1={val(t)} x2={val(t)} y1={T} y2={T + plotH} className="stroke-border" strokeDasharray={t === 0 ? undefined : "2 4"} />
+                <text x={val(t)} y={H - 6} textAnchor="middle" className="fill-muted-foreground text-[11px]">
+                  {fmt(t, props.format)}
+                </text>
+              </>
+            ) : (
+              <>
+                <line x1={L} x2={W - R} y1={val(t)} y2={val(t)} className="stroke-border" strokeDasharray={t === 0 ? undefined : "2 4"} />
+                <text x={L - 8} y={val(t) + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">
+                  {fmt(t, props.format)}
+                </text>
+              </>
+            )}
+          </g>
         ))}
-      </defs>
-      {/* value grid */}
-      {yt.map((t) => (
-        <g key={t}>
-          {horizontal ? (
-            <>
-              <line x1={val(t)} x2={val(t)} y1={T} y2={T + plotH} className="stroke-border" strokeDasharray={t === 0 ? undefined : "2 4"} />
-              <text x={val(t)} y={H - 6} textAnchor="middle" className="fill-muted-foreground text-[11px]">
-                {fmt(t, props.format)}
+        {/* category labels */}
+        {model.xs.map((x, k) =>
+          k % every === 0 || (k === n - 1 && (n - 1) % every > every / 2) ? (
+            horizontal ? (
+              <text key={k} x={L - 8} y={pos(k) + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">
+                {truncate(fmt(x, props.xFormat), 22)}
               </text>
-            </>
-          ) : (
-            <>
-              <line x1={L} x2={W - R} y1={val(t)} y2={val(t)} className="stroke-border" strokeDasharray={t === 0 ? undefined : "2 4"} />
-              <text x={L - 8} y={val(t) + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">
-                {fmt(t, props.format)}
+            ) : (
+              <text key={k} x={pos(k)} y={H - 6} textAnchor={edgeAnchor(pos(k), truncate(fmt(x, props.xFormat), 14).length * 3.3, W)} className="fill-muted-foreground text-[11px]">
+                {truncate(fmt(x, props.xFormat), 14)}
               </text>
-            </>
-          )}
-        </g>
-      ))}
-      {/* category labels */}
-      {model.xs.map((x, k) =>
-        k % every === 0 || (k === n - 1 && (n - 1) % every > every / 2) ? (
-          horizontal ? (
-            <text key={k} x={L - 8} y={pos(k) + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">
-              {truncate(fmt(x, props.xFormat), 22)}
-            </text>
-          ) : (
-            <text key={k} x={pos(k)} y={H - 6} textAnchor={edgeAnchor(pos(k), truncate(fmt(x, props.xFormat), 14).length * 3.3, W)} className="fill-muted-foreground text-[11px]">
-              {truncate(fmt(x, props.xFormat), 14)}
-            </text>
-          )
-        ) : null,
-      )}
-      {/* brushed range */}
-      {spanX ? (
-        <g pointerEvents="none">
-          <rect x={spanX[0]} y={T} width={Math.max(2, spanX[1] - spanX[0])} height={plotH} fill={env.palette.accentSoft} />
-          <line x1={spanX[0]} x2={spanX[0]} y1={T} y2={T + plotH} stroke={env.palette.accent} strokeOpacity={0.6} />
-          <line x1={spanX[1]} x2={spanX[1]} y1={T} y2={T + plotH} stroke={env.palette.accent} strokeOpacity={0.6} />
-        </g>
-      ) : null}
-      {/* hover band */}
-      {active != null ? (
-        horizontal ? (
-          <rect x={L} y={pos(active) - band / 2} width={plotW} height={band} className="fill-foreground/[0.04]" />
-        ) : bars ? (
-          <rect x={pos(active) - band / 2} y={T} width={band} height={plotH} className="fill-foreground/[0.04]" />
-        ) : (
-          <line x1={pos(active)} x2={pos(active)} y1={T} y2={T + plotH} className="stroke-muted-foreground" strokeDasharray="3 3" />
-        )
-      ) : null}
-      {/* annotations */}
-      {annotations.map((a, k) => {
-        const idx = a.x != null ? model.xs.findIndex((x) => toText(x) === toText(a.x)) : -1;
+            )
+          ) : null,
+        )}
+      </>
+    ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [geo],
+  );
+  const notesLayer = useMemo(
+    () =>
+      annotations.map((a, k) => {
+        const note = notes[k];
         const color = toneColor(env.palette, a.tone) ?? "var(--muted-foreground)";
-        if (idx >= 0 && !horizontal) {
-          const x = pos(idx);
-          const shown = xLabel(x, toText(a.label));
-          const right = labelLeft(x, textWidth(shown) + 6);
+        if (note?.kind === "x") {
+          const { x, shown, left: right } = note;
           return (
             <g key={k}>
               <line x1={x} x2={x} y1={T} y2={T + plotH} stroke={color} strokeDasharray="3 3" />
@@ -465,8 +548,8 @@ function Cartesian({ props, model, type, width, height, brush }: { props: Record
             </g>
           );
         }
-        if (a.y != null) {
-          const yv = val(Number(a.y));
+        if (note?.kind === "y") {
+          const { yv } = note;
           return (
             <g key={k}>
               <line x1={horizontal ? yv : L} x2={horizontal ? yv : W - R} y1={horizontal ? T : yv} y2={horizontal ? T + plotH : yv} stroke={color} strokeDasharray="4 3" />
@@ -477,72 +560,118 @@ function Cartesian({ props, model, type, width, height, brush }: { props: Record
           );
         }
         return null;
-      })}
-      {/* series */}
-      {model.series.map((s, si) => {
-        if (bars) {
-          return (
-            <g key={s.key}>
-              {s.values.map((v, k) => {
-                if (v == null) return null;
-                let a: number;
-                let b: number;
-                if (stacked) {
-                  const base = v >= 0 ? stackBase[k] : stackNeg[k];
-                  a = val(base);
-                  b = val(base + v);
-                  if (v >= 0) stackBase[k] += v;
-                  else stackNeg[k] += v;
-                } else {
-                  a = val(Math.max(lo, 0));
-                  b = val(v);
-                }
-                const offset = stacked ? -barW / 2 : -((model.series.length * barW) / 2) + si * barW;
-                const c = pos(k) + offset;
-                const r = Math.min(4, barW / 2);
-                return horizontal ? (
-                  <rect key={k} x={Math.min(a, b)} y={c + 1} width={Math.max(1, Math.abs(b - a))} height={Math.max(1, barW - 2)} rx={r} fill={s.color} opacity={active == null || active === k ? 1 : 0.55} className="iris-bar" />
-                ) : (
-                  <rect key={k} x={c + 1} y={Math.min(a, b)} width={Math.max(1, barW - 2)} height={Math.max(1, Math.abs(b - a))} rx={r} fill={s.color} opacity={!inSpan(k) ? 0.35 : active == null || active === k ? 1 : 0.55} className="iris-bar" />
-                );
-              })}
-            </g>
-          );
-        }
-        if (type === "scatter") {
-          return (
-            <g key={s.key}>
-              {s.values.map((v, k) => (v == null ? null : <circle key={k} cx={pos(k)} cy={val(v)} r={active === k ? 5 : 3.5} fill={s.color} fillOpacity={inSpan(k) ? 0.85 : 0.3} />))}
-            </g>
-          );
-        }
-        // line / area
-        const pts: [number, number, number][] = [];
-        s.values.forEach((v, k) => {
-          if (v == null) return;
-          let y = v;
-          if (stacked) {
-            stackBase[k] += v;
-            y = stackBase[k];
-          }
-          pts.push([pos(k), val(y), k]);
-        });
-        if (!pts.length) return null;
-        const line = pts.map(([x, y], k) => `${k ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
-        const showArea = type === "area" || (model.series.length === 1 && type === "line");
-        return (
-          <g key={s.key}>
-            {showArea ? <path d={`${line} L${pts[pts.length - 1][0]} ${val(Math.max(lo, 0))} L${pts[0][0]} ${val(Math.max(lo, 0))} Z`} fill={`url(#${gid}-a${si})`} /> : null}
-            <path d={line} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-            {pts.length <= 40
-              ? pts.map(([x, y, k]) => <circle key={k} cx={x} cy={y} r={active === k ? 4.5 : 2.75} fill={active === k ? s.color : "var(--card)"} stroke={s.color} strokeWidth={2} />)
-              : null}
-          </g>
-        );
-      })}
-      {active != null ? <Readout model={model} index={active} x={pos(active)} W={W} T={T} horizontal={horizontal} format={props.format} xFormat={props.xFormat} /> : null}
-    </svg>
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [geo, env.palette],
   );
+  const live = kbd != null ? pointText(model, kbd, props.format, props.xFormat) : "";
+
+  return (
+    <>
+      <svg
+        width="100%"
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        className="iris-chart block select-none overflow-visible rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--iris-accent)]"
+        role="img"
+        tabIndex={0}
+        aria-label={`${type} chart of ${model.series.map((s) => s.label).join(", ")}. Use the arrow keys to read each point.`}
+        style={brush ? { touchAction: "pan-y", cursor: "crosshair" } : undefined}
+        onPointerMove={onMove}
+        data-iris-drag={brush ? "" : undefined}
+        onPointerDown={onDown}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onPointerLeave={() => setHover(null)}
+        onKeyDown={onKeyDown}
+        onBlur={() => setKbd(null)}
+        onDoubleClick={brush ? () => brush.set(null) : undefined}
+        onClick={() => {
+          if (brushed.current) return void (brushed.current = false);
+          if (active != null) clickPoint(active);
+        }}
+      >
+        <defs>
+          {model.series.map((s, k) => (
+            <linearGradient key={k} id={`${gid}-a${k}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor={s.color} stopOpacity={stacked ? 0.42 : 0.1} />
+              <stop offset="1" stopColor={s.color} stopOpacity={stacked ? 0.42 : 0.1} />
+            </linearGradient>
+          ))}
+        </defs>
+        {axes}
+        {/* brushed range */}
+        {spanX ? (
+          <g pointerEvents="none">
+            <rect x={spanX[0]} y={T} width={Math.max(2, spanX[1] - spanX[0])} height={plotH} fill={env.palette.accentSoft} />
+            <line x1={spanX[0]} x2={spanX[0]} y1={T} y2={T + plotH} stroke={env.palette.accent} strokeOpacity={0.6} />
+            <line x1={spanX[1]} x2={spanX[1]} y1={T} y2={T + plotH} stroke={env.palette.accent} strokeOpacity={0.6} />
+          </g>
+        ) : null}
+        {/* hover band */}
+        {active != null ? (
+          horizontal ? (
+            <rect x={L} y={pos(active) - band / 2} width={plotW} height={band} className="fill-foreground/[0.04]" />
+          ) : bars ? (
+            <rect x={pos(active) - band / 2} y={T} width={band} height={plotH} className="fill-foreground/[0.04]" />
+          ) : (
+            <line x1={pos(active)} x2={pos(active)} y1={T} y2={T + plotH} className="stroke-muted-foreground" strokeDasharray="3 3" />
+          )
+        ) : null}
+        {/* annotations */}
+        {notesLayer}
+        {/* series */}
+        {shapes.map((s) => {
+          if (s.kind === "bars")
+            return (
+              <g key={s.key}>
+                {s.bars.map((b) => (
+                  <rect key={b.k} x={b.x} y={b.y} width={b.w} height={b.h} rx={b.r} fill={s.color} opacity={!horizontal && !inSpan(b.k) ? 0.35 : active == null || active === b.k ? 1 : 0.55} className="iris-bar" />
+                ))}
+              </g>
+            );
+          if (s.kind === "dots")
+            return (
+              <g key={s.key}>
+                {s.dots.map((d) => (
+                  <circle key={d.k} cx={d.cx} cy={d.cy} r={active === d.k ? 5 : 3.5} fill={s.color} fillOpacity={inSpan(d.k) ? 0.85 : 0.3} />
+                ))}
+              </g>
+            );
+          if (s.kind === "line")
+            return (
+              <g key={s.key}>
+                {s.area ? <path d={s.area} fill={`url(#${gid}-a${s.si})`} /> : null}
+                <path d={s.line} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                {s.pts.length <= 40 ? s.pts.map(([x, y, k]) => <circle key={k} cx={x} cy={y} r={active === k ? 4.5 : 2.75} fill={active === k ? s.color : "var(--card)"} stroke={s.color} strokeWidth={2} />) : null}
+              </g>
+            );
+          return null;
+        })}
+        {active != null ? <Readout model={model} index={active} x={pos(active)} W={W} T={T} horizontal={horizontal} format={props.format} xFormat={props.xFormat} /> : null}
+      </svg>
+      <span className="sr-only" aria-live="polite">
+        {live}
+      </span>
+    </>
+  );
+}
+
+/** Where a scrubbing key moves a chart's keyboard point among `count` points, or null for other keys. Clamps at the ends. */
+export function scrubIndex(key: string, from: number | null, count: number): number | null {
+  if (count <= 0) return null;
+  const at = from ?? -1;
+  if (key === "ArrowRight" || key === "ArrowDown") return from == null ? 0 : Math.min(count - 1, at + 1);
+  if (key === "ArrowLeft" || key === "ArrowUp") return from == null ? count - 1 : Math.max(0, at - 1);
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return null;
+}
+
+/** One point read aloud: its x, then each series and its value. */
+export function pointText(model: Model, index: number, format: unknown, xFormat: unknown): string {
+  const parts = model.series.filter((s) => s.values[index] != null).map((s) => `${s.label} ${fmt(s.values[index], format)}`);
+  return `${fmt(model.xs[index], xFormat)}${parts.length ? `: ${parts.join(", ")}` : ""}`;
 }
 
 function Readout({ model, index, x, W, T, horizontal, format, xFormat }: { model: Model; index: number; x: number; W: number; T: number; horizontal: boolean; format: unknown; xFormat: unknown }) {

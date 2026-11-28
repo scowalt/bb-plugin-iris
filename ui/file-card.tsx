@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { cardFromFile } from "../core/pins";
 import type { RpcContract } from "../shared/rpc";
 import { IrisBlock } from "./block";
+import { usePageVisible } from "./timers";
 
 /** How often a card that follows a file reads it again while it shows. */
 export const FILE_EVERY_MS = 3_000;
@@ -27,41 +28,89 @@ export interface FileCardState {
   error: string | null;
 }
 
+type FileRead = { ok: true; value: unknown } | { ok: false; error: string };
+type Rpc = ReturnType<typeof useRpc<RpcContract>>;
+
 /**
- * A file's card, read now and every FILE_EVERY_MS while `active` and the window shows. A failed
- * read keeps the last good card and says why it's old.
+ * One read of a file at a time, shared by every card that follows it: a file pinned in the context
+ * card and shown in a message, or the same file pinned in two threads' views, costs bb one request.
+ * A finished read answers anyone asking within SHARED_FILE_MS of it.
+ */
+const fileReads = new Map<string, { at: number; read: Promise<FileRead> }>();
+export const SHARED_FILE_MS = 1_000;
+export function sharedFileRead(rpc: Pick<Rpc, "call">, threadId: string, file: string): Promise<FileRead> {
+  const key = `${threadId}|${file}`;
+  const hit = fileReads.get(key);
+  // at stays Infinity while the read runs, so a slow read is shared however long it takes.
+  if (hit && performance.now() - hit.at < SHARED_FILE_MS) return hit.read;
+  const entry: { at: number; read: Promise<FileRead> } = { at: Infinity, read: Promise.resolve({ ok: false, error: "" }) };
+  entry.read = rpc
+    .call("load_file", { threadId, path: file, raw: true })
+    .then(
+      (r): FileRead => (r.ok ? { ok: true, value: r.value } : { ok: false, error: r.error }),
+      (e: unknown): FileRead => ({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+    )
+    .finally(() => {
+      entry.at = performance.now();
+    });
+  fileReads.set(key, entry);
+  if (fileReads.size > 100) fileReads.delete(fileReads.keys().next().value as string);
+  return entry.read;
+}
+
+/**
+ * A file's card, read now and every FILE_EVERY_MS while `active` and the window shows. A hidden
+ * window or a card scrolled away doesn't read at all; it reads at once when it shows again. A
+ * failed read keeps the last good card and says why it's old.
  */
 export function useFileCard(threadId: string, file: string | null, active = true): FileCardState {
   const rpc = useRpc<RpcContract>();
   const [state, setState] = useState<FileCardState>({ source: null, error: null });
-  const activeRef = useRef(active);
-  activeRef.current = active;
+  const running = usePageVisible() && active;
+  const runningRef = useRef(running);
+  runningRef.current = running;
+  const kick = useRef<() => void>(() => undefined);
   useEffect(() => {
     if (!file) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let first = true;
+    let busy = false;
     const tick = async () => {
-      // Hidden windows and cards scrolled away don't read; the next tick after they show again does.
-      if (document.visibilityState !== "hidden" && activeRef.current) {
-        const r = await rpc.call("load_file", { threadId, path: file, raw: true }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
-        if (!live) return;
-        setState((prev) => {
-          if (!r.ok) return { source: prev.source, error: r.error };
-          if (typeof r.value !== "string") return { source: prev.source, error: "not a text file" };
-          const next = cardFromFile(r.value);
-          if (next.length > MAX_FILE_CARD) return { source: prev.source, error: `the card is longer than ${MAX_FILE_CARD.toLocaleString("en-US")} characters` };
-          if (isReactModule(next)) return { source: null, error: "it holds an iris-react app; a file card takes Iris markup" };
-          return prev.source === next && !prev.error ? prev : { source: next, error: null };
-        });
-      }
-      timer = setTimeout(() => void tick(), FILE_EVERY_MS);
+      clearTimeout(timer);
+      timer = undefined;
+      // The first read always lands, so a card mounted off screen has its full height and text;
+      // after it, a hidden card rests until it shows again (kick below).
+      if (busy || (!first && !runningRef.current)) return;
+      first = false;
+      busy = true;
+      const r = await sharedFileRead(rpc, threadId, file);
+      busy = false;
+      if (!live) return;
+      setState((prev) => {
+        if (!r.ok) return { source: prev.source, error: r.error };
+        if (typeof r.value !== "string") return { source: prev.source, error: "not a text file" };
+        const next = cardFromFile(r.value);
+        if (next.length > MAX_FILE_CARD) return { source: prev.source, error: `the card is longer than ${MAX_FILE_CARD.toLocaleString("en-US")} characters` };
+        if (isReactModule(next)) return { source: null, error: "it holds an iris-react app; a file card takes Iris markup" };
+        return prev.source === next && !prev.error ? prev : { source: next, error: null };
+      });
+      if (runningRef.current) timer = setTimeout(() => void tick(), FILE_EVERY_MS);
+    };
+    kick.current = () => {
+      if (timer === undefined) void tick();
     };
     void tick();
     return () => {
       live = false;
       clearTimeout(timer);
+      kick.current = () => undefined;
     };
   }, [rpc, threadId, file]);
+  // Shown again (the window, or the card scrolled back): read at once, then every FILE_EVERY_MS.
+  useEffect(() => {
+    if (running) kick.current();
+  }, [running]);
   return state;
 }
 

@@ -4,7 +4,7 @@ import { findComponent } from "../../core/catalog";
 import { useEnv } from "../env";
 import type { ViewProps } from "../render";
 import { renderElementValue, renderNodes } from "../render";
-import { GAP, Glyph, cn, num, str, useTone } from "./kit";
+import { GAP, Glyph, cn, num, str, useRovingGroup, useTone } from "./kit";
 
 /** Set by the block frame: which Card carries the toolbar, and the toolbar itself. */
 export const BlockContext = createContext<{ toolsFor: number | null; tools: ReactNode }>({ toolsFor: null, tools: null });
@@ -139,16 +139,23 @@ export function TabsView({ props, node, scope }: ViewProps) {
     setLocal(k);
     if (bind && env.runtime.hasState(bind)) env.runtime.setState(bind, labels[k].label);
   };
+  // Arrow keys move between tabs and show each one (automatic activation).
+  const roving = useRovingGroup({ count: labels.length, active, onMove: pick });
   if (!tabs.length) return null;
+  const tabId = (k: number) => `${roving.id}-tab-${k}`;
+  const panelId = `${roving.id}-panel`;
   return (
     <div className="min-w-0">
-      <div role="tablist" className="iris-scroll-x mb-3 flex gap-5 overflow-x-auto border-b border-border">
+      <div role="tablist" {...roving.group} className="iris-scroll-x mb-3 flex gap-5 overflow-x-auto border-b border-border">
         {labels.map((l, k) => (
           <button
             key={k}
             type="button"
             role="tab"
+            id={tabId(k)}
             aria-selected={k === active}
+            aria-controls={panelId}
+            {...roving.item(k)}
             onClick={() => pick(k)}
             className={cn(
               // No side padding: the first label starts on the content edge and each underline is as wide as its label.
@@ -162,7 +169,7 @@ export function TabsView({ props, node, scope }: ViewProps) {
           </button>
         ))}
       </div>
-      <div role="tabpanel" className="flex min-w-0 flex-col gap-3">
+      <div role="tabpanel" id={panelId} aria-labelledby={tabId(active)} className="flex min-w-0 flex-col gap-3">
         {renderNodes(tabs[active].children, scope)}
       </div>
     </div>

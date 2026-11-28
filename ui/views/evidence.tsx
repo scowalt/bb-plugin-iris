@@ -26,7 +26,7 @@ import { useEnv } from "../env";
 import { type ImageState, useLoadedImages, imageError } from "../files";
 import type { Tone } from "../palette";
 import type { ViewProps } from "../render";
-import { Chip, Glyph, Shimmer, cn, num, str } from "./kit";
+import { Chip, Glyph, Shimmer, cn, num, str, usePausableInterval, useRovingGroup } from "./kit";
 import { useWipeDrag } from "../wipe";
 
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
@@ -329,6 +329,8 @@ export function CompareView({ props }: Pick<ViewProps, "props">) {
   const [chosen, setMode] = useState<CompareMode | null>(null);
   const mode = chosen ?? compareMode(props.mode, images.length);
   const [other, setOther] = useState(1);
+  const modes = Object.keys(MODE_LABEL) as CompareMode[];
+  const roving = useRovingGroup({ count: modes.length, active: modes.indexOf(mode), onMove: (k) => setMode(modes[k]) });
   if (pending) return <Shimmer className="aspect-video w-full" />;
   if (images.length < 2) return <div className="rounded-lg bg-muted px-3 py-6 text-center text-xs text-muted-foreground">Compare needs a reference and at least one more image</div>;
   const b = Math.min(other, images.length - 1);
@@ -336,13 +338,14 @@ export function CompareView({ props }: Pick<ViewProps, "props">) {
   return (
     <div className="min-w-0">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <div role="radiogroup" aria-label="Compare mode" className="iris-scroll-x inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted/70 p-0.5">
-          {(Object.keys(MODE_LABEL) as CompareMode[]).map((m) => (
+        <div role="radiogroup" aria-label="Compare mode" {...roving.group} className="iris-scroll-x inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted/70 p-0.5">
+          {modes.map((m, k) => (
             <button
               key={m}
               type="button"
               role="radio"
               aria-checked={mode === m}
+              {...roving.item(k)}
               onClick={() => setMode(m)}
               title={MODE_LABEL[m].label}
               aria-label={MODE_LABEL[m].label}
@@ -457,14 +460,12 @@ function Blink({ a, b, aUrl, bUrl }: { a: CompareImage; b: CompareImage; aUrl: s
   const size = useNaturalSize(aUrl);
   const [showB, setShowB] = useState(false);
   const [playing, setPlaying] = useState(!reduced);
-  useEffect(() => {
-    if (!playing) return;
-    const t = setInterval(() => setShowB((v) => !v), 700);
-    return () => clearInterval(t);
-  }, [playing]);
+  // The blink rests while the window is hidden or the card is scrolled away.
+  const box = useRef<HTMLDivElement | null>(null);
+  usePausableInterval(() => setShowB((v) => !v), 700, { on: playing, ref: box });
   const shown = showB ? b : a;
   return (
-    <div className="min-w-0">
+    <div ref={box} className="min-w-0">
       <button
         type="button"
         onClick={() => {

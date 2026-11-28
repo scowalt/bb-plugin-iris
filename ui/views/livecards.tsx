@@ -3,13 +3,13 @@
 // progress file fills in while the person watches. In the gallery, where no
 // thread exists, each plays a short sample, marked as such.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { IrisError, isPendingValue } from "../../core/evaluate";
 import { type ProgressTask, type TailValue, etaSeconds, formatEta, isTailValue, logLines, rate, readProgress } from "../../core/live";
 import { useEnv } from "../env";
 import type { ViewProps } from "../render";
 import { ERROR_LINE, WARN_LINE, normalizeEscapes, parseAnsi } from "./code";
-import { Glyph, Shimmer, cn, fmt, num, str } from "./kit";
+import { Glyph, Shimmer, cn, fmt, num, str, useNow, usePausableInterval } from "./kit";
 
 type FileState<T> = { status: "loading" } | { status: "missing" } | { status: "error"; error: string } | { status: "ok"; value: T };
 
@@ -26,16 +26,6 @@ function useLiveFile(path: string | undefined, tail: boolean): FileState<unknown
     if (/file not found/.test(message)) return { status: "missing" };
     return { status: "error", error: e instanceof IrisError ? message.replace(/^load\("[^"]*"\): /, "") : message };
   }
-}
-
-/** Re-renders every `ms` while mounted, for "updated 4 s ago" and stall checks. */
-function useNow(ms: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return now;
 }
 
 function ago(ms: number): string {
@@ -82,14 +72,10 @@ const SAMPLE_LOG = [
   "\u001b[1mTests\u001b[0m  \u001b[31m1 failed\u001b[0m | \u001b[32m171 passed\u001b[0m",
 ];
 
-/** The gallery's stand-in for a growing file. */
-function useSampleTail(on: boolean): FileState<TailValue> {
+/** The gallery's stand-in for a growing file; it rests while the card is hidden or scrolled away. */
+function useSampleTail(on: boolean, ref: RefObject<Element | null>): FileState<TailValue> {
   const [n, setN] = useState(6);
-  useEffect(() => {
-    if (!on) return;
-    const t = setInterval(() => setN((k) => (k >= SAMPLE_LOG.length + 6 ? 6 : k + 1)), 900);
-    return () => clearInterval(t);
-  }, [on]);
+  usePausableInterval(() => setN((k) => (k >= SAMPLE_LOG.length + 6 ? 6 : k + 1)), 900, { on, ref });
   const text = SAMPLE_LOG.slice(0, Math.min(n, SAMPLE_LOG.length)).join("\n") + "\n";
   return { status: "ok", value: { text, size: text.length, truncated: false } };
 }
@@ -98,20 +84,22 @@ export function LiveLogView({ props }: ViewProps) {
   const env = useEnv();
   const sample = !env.threadId;
   const file = str(props.file);
+  const box = useRef<HTMLDivElement | null>(null);
   const real = useLiveFile(sample ? undefined : file, true);
-  const fake = useSampleTail(sample);
+  const fake = useSampleTail(sample, box);
   const state = (sample ? fake : real) as FileState<unknown>;
   const value: TailValue | null = state.status === "ok" ? (isTailValue(state.value) ? state.value : { text: String(state.value ?? ""), size: String(state.value ?? "").length, truncated: false }) : null;
   const keep = Math.max(50, Math.min(5000, num(props.tail) ?? 1000));
-  const lines = useMemo(() => {
-    if (!value) return [];
+  // Split once per change of the text, never on a re-render that didn't change it.
+  const { lines, total } = useMemo(() => {
+    if (!value) return { lines: [] as string[], total: 0 };
     const all = logLines(normalizeEscapes(value.text));
-    return all.length > keep ? all.slice(-keep) : all;
+    return { lines: all.length > keep ? all.slice(-keep) : all, total: logLines(value.text).length };
   }, [value?.text, keep]); // eslint-disable-line react-hooks/exhaustive-deps
-  const clipped = value ? value.truncated || logLines(value.text).length > keep : false;
+  const clipped = value ? value.truncated || total > keep : false;
 
-  // When did the text last change? Drives "updated 4 s ago".
-  const now = useNow(1000);
+  // When did the text last change? Drives "updated 4 s ago", which ticks in its own leaf (LiveSince)
+  // so the lines below never re-render on the clock.
   const last = useRef<{ text: string | null; at: number }>({ text: null, at: Date.now() });
   if (value && value.text !== last.current.text) last.current = { text: value.text, at: Date.now() };
 
@@ -135,7 +123,6 @@ export function LiveLogView({ props }: ViewProps) {
   const fresh = follow ? 0 : Math.max(0, lines.length - pausedAt.current);
   const height = Math.max(120, Math.min(900, num(props.height) ?? 320));
   const errors = useMemo(() => lines.filter((l) => ERROR_LINE.test(l)).length, [lines]);
-  const quiet = now - last.current.at;
   const chip =
     state.status === "missing" ? (
       <LiveChip state="waiting">Waiting for the file</LiveChip>
@@ -144,7 +131,7 @@ export function LiveLogView({ props }: ViewProps) {
     ) : !follow ? (
       <LiveChip state="paused">Paused</LiveChip>
     ) : (
-      <LiveChip state="live">{sample ? "Sample" : quiet > 10_000 ? `Live, updated ${ago(quiet)}` : "Live"}</LiveChip>
+      <LiveChip state="live">{sample ? "Sample" : <LiveSince at={last.current.at} />}</LiveChip>
     );
   const title = str(props.command) ? (
     <span className="text-muted-foreground">
@@ -155,7 +142,7 @@ export function LiveLogView({ props }: ViewProps) {
   );
 
   return (
-    <div className="min-w-0 overflow-hidden rounded-[10px] bg-muted/30 ring-1 ring-border">
+    <div ref={box} className="min-w-0 overflow-hidden rounded-[10px] bg-muted/30 ring-1 ring-border">
       <div className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-1.5 text-xs">
         <div className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">{title}</div>
         {errors ? <span className="shrink-0 tabular-nums text-destructive">{errors} error {errors === 1 ? "line" : "lines"}</span> : null}
@@ -175,18 +162,7 @@ export function LiveLogView({ props }: ViewProps) {
           <div ref={scroller} onScroll={onScroll} className="iris-scroll-x overflow-auto py-1.5 font-mono text-[12px] leading-[1.6]" style={{ maxHeight: height }} role="log" aria-live={follow ? "polite" : "off"} aria-label={`${str(props.command) ?? file ?? "log"} output`}>
             {clipped ? <div className="px-3 pb-1 text-[11px] text-muted-foreground">Earlier output is not shown; only the last {fmt(lines.length, "number")} lines.</div> : null}
             {lines.length ? null : <div className="px-3 py-3 text-xs text-muted-foreground">The file is empty so far.</div>}
-            {lines.map((l, k) => (
-              <div key={k} className={cn("flex px-3", props.wrap === true ? "min-w-0" : "min-w-max", ERROR_LINE.test(l) ? "bg-destructive/[0.07]" : WARN_LINE.test(l) ? "bg-[color:var(--warning)]/[0.06]" : "")}>
-                {!clipped ? <span className="mr-3 w-8 shrink-0 select-none text-right text-muted-foreground/60 tabular-nums">{k + 1}</span> : null}
-                <span className={props.wrap === true ? "min-w-0 whitespace-pre-wrap break-words" : "whitespace-pre"}>
-                  {parseAnsi(l).map((sp, j) => (
-                    <span key={j} style={{ color: sp.fg != null ? `var(--ansi-${sp.fg})` : undefined, fontWeight: sp.bold ? 600 : undefined, opacity: sp.dim ? 0.65 : undefined }}>
-                      {sp.text}
-                    </span>
-                  ))}
-                </span>
-              </div>
-            ))}
+            <LogLines lines={lines} numbered={!clipped} wrap={props.wrap === true} />
           </div>
         )}
         {!follow ? (
@@ -208,16 +184,40 @@ export function LiveLogView({ props }: ViewProps) {
   );
 }
 
+/** "Live", or "Live, updated 40 s ago" once the file goes quiet. Owns the clock, so only this text re-renders each second. */
+function LiveSince({ at }: { at: number }) {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const now = useNow(1000, { ref });
+  const quiet = now - at;
+  return <span ref={ref}>{quiet > 10_000 ? `Live, updated ${ago(quiet)}` : "Live"}</span>;
+}
+
+/** The log's lines with their ANSI colors, parsed and drawn again only when the lines change. */
+const LogLines = memo(function LogLines({ lines, numbered, wrap }: { lines: string[]; numbered: boolean; wrap: boolean }) {
+  return (
+    <>
+      {lines.map((l, k) => (
+        <div key={k} className={cn("flex px-3", wrap ? "min-w-0" : "min-w-max", ERROR_LINE.test(l) ? "bg-destructive/[0.07]" : WARN_LINE.test(l) ? "bg-[color:var(--warning)]/[0.06]" : "")}>
+          {numbered ? <span className="mr-3 w-8 shrink-0 select-none text-right text-muted-foreground/60 tabular-nums">{k + 1}</span> : null}
+          <span className={wrap ? "min-w-0 whitespace-pre-wrap break-words" : "whitespace-pre"}>
+            {parseAnsi(l).map((sp, j) => (
+              <span key={j} style={{ color: sp.fg != null ? `var(--ansi-${sp.fg})` : undefined, fontWeight: sp.bold ? 600 : undefined, opacity: sp.dim ? 0.65 : undefined }}>
+                {sp.text}
+              </span>
+            ))}
+          </span>
+        </div>
+      ))}
+    </>
+  );
+});
+
 // ---------- LiveProgress ----------
 
-/** The gallery's stand-in: a job that runs, finishes, and starts over. */
-function useSampleProgress(on: boolean): FileState<unknown> {
+/** The gallery's stand-in: a job that runs, finishes, and starts over; it rests while hidden or scrolled away. */
+function useSampleProgress(on: boolean, ref: RefObject<Element | null>): FileState<unknown> {
   const [t, setT] = useState(0);
-  useEffect(() => {
-    if (!on) return;
-    const id = setInterval(() => setT((k) => (k >= 44 ? 0 : k + 1)), 700);
-    return () => clearInterval(id);
-  }, [on]);
+  usePausableInterval(() => setT((k) => (k >= 44 ? 0 : k + 1)), 700, { on, ref });
   const done = Math.min(1200, Math.round(1200 * Math.min(1, t / 38) ** 0.9));
   return { status: "ok", value: { label: done >= 1200 ? "Photos migrated" : "Copying photos to the new library", done, total: 1200 } };
 }
@@ -226,11 +226,14 @@ export function LiveProgressView({ props }: ViewProps) {
   const env = useEnv();
   const given = props.value !== undefined;
   const sample = !given && !env.threadId;
+  const box = useRef<HTMLDivElement | null>(null);
   const real = useLiveFile(given || sample ? undefined : str(props.file), false);
-  const fake = useSampleProgress(sample);
+  const fake = useSampleProgress(sample, box);
   const state: FileState<unknown> = given ? (isPendingValue(props.value) ? { status: "loading" } : { status: "ok", value: props.value }) : sample ? fake : real;
   const tasks = state.status === "ok" ? readProgress(state.value) : [];
-  const now = useNow(1000);
+  // The clock drives rates, the time left and stall checks: it rests while the card is hidden or
+  // scrolled away, and runs only while some task is still running.
+  const now = useNow(1000, { ref: box, on: tasks.some((t) => taskOutcome(t) === "running") });
 
   // Samples of (time, done) per task for the rate and stall checks.
   const history = useRef(new Map<string, { at: number; done: number }[]>());
@@ -248,37 +251,52 @@ export function LiveProgressView({ props }: ViewProps) {
     }
   });
 
-  if (state.status === "loading") return <Shimmer className="h-16" />;
-  if (state.status === "missing")
-    return (
-      <div className="flex items-center gap-2 rounded-[10px] px-3 py-3 text-xs text-muted-foreground ring-1 ring-border">
-        <LiveChip state="waiting">Waiting</LiveChip>
-        <span>
-          for <span className="font-mono">{str(props.file)}</span> to appear
-        </span>
-      </div>
-    );
-  if (state.status === "error") return <div className="text-xs text-destructive">{str(props.file)}: {state.error}</div>;
-  if (!tasks.length) return <div className="text-xs text-muted-foreground">No progress in the file yet. It should hold {"{done, total, label?, eta?}"}.</div>;
-
-  const stallAfter = Math.max(10, num(props.stallAfter) ?? 90) * 1000;
+  // One box around every state, so the clock can tell when the card is on screen.
   return (
-    <div className="flex min-w-0 flex-col gap-3.5">
-      {tasks.map((t, k) => {
-        const key = `${k}:${t.label ?? ""}`;
-        return <TaskBar key={key} task={t} big={k === 0} label={str(t.label) ?? (k === 0 ? str(props.label) : undefined)} unit={t.unit ?? str(props.unit)} samples={history.current.get(key) ?? []} quietFor={now - (changed.current.get(key) ?? now)} stallAfter={stallAfter} now={now} sample={sample && k === 0} />;
-      })}
+    <div ref={box} className="min-w-0">
+      {state.status === "loading" ? (
+        <Shimmer className="h-16" />
+      ) : state.status === "missing" ? (
+        <div className="flex items-center gap-2 rounded-[10px] px-3 py-3 text-xs text-muted-foreground ring-1 ring-border">
+          <LiveChip state="waiting">Waiting</LiveChip>
+          <span>
+            for <span className="font-mono">{str(props.file)}</span> to appear
+          </span>
+        </div>
+      ) : state.status === "error" ? (
+        <div className="text-xs text-destructive">
+          {str(props.file)}: {state.error}
+        </div>
+      ) : !tasks.length ? (
+        <div className="text-xs text-muted-foreground">No progress in the file yet. It should hold {"{done, total, label?, eta?}"}.</div>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-3.5">
+          {tasks.map((t, k) => {
+            const key = `${k}:${t.label ?? ""}`;
+            const stallAfter = Math.max(10, num(props.stallAfter) ?? 90) * 1000;
+            return <TaskBar key={key} task={t} big={k === 0} label={str(t.label) ?? (k === 0 ? str(props.label) : undefined)} unit={t.unit ?? str(props.unit)} samples={history.current.get(key) ?? []} quietFor={now - (changed.current.get(key) ?? now)} stallAfter={stallAfter} now={now} sample={sample && k === 0} />;
+          })}
+        </div>
+      )}
     </div>
   );
+}
+
+/** Where a task stands by its status and counts: still running, finished, or failed. */
+export function taskOutcome(task: ProgressTask): "running" | "complete" | "failed" {
+  const status = task.status?.toLowerCase();
+  if (status === "failed" || status === "error") return "failed";
+  const known = task.total > 0;
+  return status === "done" || status === "complete" || status === "passed" || (known && task.done >= task.total) ? "complete" : "running";
 }
 
 function TaskBar({ task, big, label, unit, samples, quietFor, stallAfter, now, sample }: { task: ProgressTask; big: boolean; label?: string; unit?: string; samples: { at: number; done: number }[]; quietFor: number; stallAfter: number; now: number; sample: boolean }) {
   const { palette } = useEnv();
   const known = task.total > 0;
   const pct = known ? Math.max(0, Math.min(1, task.done / task.total)) : 0;
-  const status = task.status?.toLowerCase();
-  const failed = status === "failed" || status === "error";
-  const complete = !failed && (status === "done" || status === "complete" || status === "passed" || (known && task.done >= task.total));
+  const outcome = taskOutcome(task);
+  const failed = outcome === "failed";
+  const complete = outcome === "complete";
   const stalled = !complete && !failed && quietFor > stallAfter;
   const speed = rate(samples);
   const given = etaSeconds(task.eta, now);
