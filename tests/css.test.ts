@@ -11,14 +11,16 @@ describe("app.css", () => {
     let depth = 0;
     let line = 1;
     let unclosedAt = 0;
+    let strayAt = 0;
     for (const c of css) {
       if (c === "\n") line += 1;
       if (c === "{") depth += 1;
       if (c === "}") depth -= 1;
-      expect(depth, `a stray } near line ${line}`).toBeGreaterThanOrEqual(0);
+      if (depth < 0 && !strayAt) strayAt = line;
       // A top-level rule starts at depth 0; @media and @supports may nest one level.
       if (depth > 3 && !unclosedAt) unclosedAt = line;
     }
+    expect(strayAt, `a stray } near line ${strayAt}`).toBe(0);
     expect(unclosedAt, `blocks nest too deep from line ${unclosedAt}`).toBe(0);
     expect(depth).toBe(0);
   });

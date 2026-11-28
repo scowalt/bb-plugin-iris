@@ -70,7 +70,9 @@ describe("query", () => {
     expect(ids.length).toBeGreaterThan(1000);
     expect(groups.length).toBe(11);
     expect(p.colLabels).toEqual(["false", "true"]);
-    expect(took).toBeLessThan(1500);
+    // A quadratic slip takes minutes on 50,000 rows; the linear path takes well under a second.
+    // The bound is loose so a loaded machine never fails it, yet it still catches that slip.
+    expect(took).toBeLessThan(15_000);
   });
 });
 

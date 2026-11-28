@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { check, formatReport } from "../core/check";
+import { cardsContract, pinsContract } from "../shared/pins-rpc";
 import { cardFromFile, cardTitle, MAX_PINS, newestPinnedFirst, normalizePins, pinId, removePin, upsertPin, type Pin } from "../core/pins";
 
 const pin = (id: string, by: Pin["by"] = "agent"): Pin => ({ id, title: id, source: `<Card title="${id}" />`, by, at: 1 });
@@ -48,9 +51,7 @@ describe("pins on the home page", () => {
 });
 
 describe("pins RPC", () => {
-  it("publishes every schema as JSON Schema, so bb can list the methods", async () => {
-    const { z } = await import("zod");
-    const { cardsContract, pinsContract } = await import("../shared/pins-rpc");
+  it("publishes every schema as JSON Schema, so bb can list the methods", () => {
     for (const [name, m] of Object.entries({ ...pinsContract, ...cardsContract })) {
       expect(() => z.toJSONSchema(m.input as never), `${name} input`).not.toThrow();
       expect(() => z.toJSONSchema(m.output as never), `${name} output`).not.toThrow();
@@ -59,8 +60,7 @@ describe("pins RPC", () => {
 });
 
 describe("check", () => {
-  it("warns when a required prop comes out empty, naming the fields the data has", async () => {
-    const { check, formatReport } = await import("../core/check");
+  it("warns when a required prop comes out empty, naming the fields the data has", () => {
     const r = check('<let f={{ ships: 3, status: "underway" }} />\n<Metric label="Ships" value={f.ship} />');
     expect(r.ok).toBe(true);
     expect(formatReport(r)).toContain('<Metric value> is empty: it has no field "ship"; its fields are ships, status');

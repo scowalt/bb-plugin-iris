@@ -1,7 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FAILED_IMAGE_KEEP_MS, IMAGE_RETRY_MS, resolveImage } from "../ui/files";
-
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A fake load_image that answers from a queue, counting calls. */
 function fakeRpc(answers: unknown[]) {
@@ -17,6 +15,9 @@ function fakeRpc(answers: unknown[]) {
 }
 
 describe("file images", () => {
+  // A failed read is forgotten on a timer; fake timers skip the wait instead of sleeping through it.
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
   it("reads again after a failed read instead of showing the failure for good", async () => {
     const rpc = fakeRpc([{ ok: false, error: "file not found" }, { ok: true, dataUrl: "data:image/png;base64,AAAA" }]);
     const first = await resolveImage("$BB_THREAD_STORAGE/a.png", "thr_retry1", rpc, "");
@@ -24,7 +25,7 @@ describe("file images", () => {
     // Asked again at once (a block still streaming), the failure is reused, not read again.
     await resolveImage("$BB_THREAD_STORAGE/a.png", "thr_retry1", rpc, "");
     expect(rpc.calls).toBe(1);
-    await pause(FAILED_IMAGE_KEEP_MS + 50);
+    await vi.advanceTimersByTimeAsync(FAILED_IMAGE_KEEP_MS + 50);
     const second = await resolveImage("$BB_THREAD_STORAGE/a.png", "thr_retry1", rpc, "");
     expect(second).toEqual({ status: "ok", url: "data:image/png;base64,AAAA" });
     expect(rpc.calls).toBe(2);
@@ -32,7 +33,7 @@ describe("file images", () => {
   it("reads again after bb didn't answer", async () => {
     const rpc = fakeRpc([new Error("fetch failed"), { ok: true, dataUrl: "data:image/png;base64,BBBB" }]);
     expect(await resolveImage("$BB_THREAD_STORAGE/b.png", "thr_retry2", rpc, "")).toEqual({ status: "error", error: "fetch failed" });
-    await pause(FAILED_IMAGE_KEEP_MS + 50);
+    await vi.advanceTimersByTimeAsync(FAILED_IMAGE_KEEP_MS + 50);
     expect(await resolveImage("$BB_THREAD_STORAGE/b.png", "thr_retry2", rpc, "")).toEqual({ status: "ok", url: "data:image/png;base64,BBBB" });
   });
   it("marks a failure that reading again can't fix", async () => {

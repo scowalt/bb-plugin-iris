@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { betterWay } from "../core/better";
+import { check } from "../core/check";
 import { deltaRows, deltaTally } from "../core/delta";
 
 describe("Delta", () => {
@@ -38,9 +40,7 @@ describe("Delta", () => {
 });
 
 describe("better", () => {
-  it("reads lower and higher as down and up everywhere", async () => {
-    const { betterWay } = await import("../core/better");
-    const { check } = await import("../core/check");
+  it("reads lower and higher as down and up everywhere", () => {
     expect([betterWay("lower"), betterWay("Higher"), betterWay("none"), betterWay("sideways")]).toEqual(["down", "up", "none", undefined]);
     expect(check('<Metric label="p95" value={515} delta={-0.1} better="lower" />').ok).toBe(true);
     expect(check('<Metric label="p95" value={515} better="sideways" />').ok).toBe(false);
