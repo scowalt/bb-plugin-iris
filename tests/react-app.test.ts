@@ -7,11 +7,14 @@ import { docsFor, mainInstructions } from "../core/prompt";
 import { CSP, buildHtmlDoc, buildReactDoc } from "../ui/app-doc";
 
 const root = path.resolve(import.meta.dirname, "..");
-type Chunk = { runtime: string; css: string; compileApp(s: string): { ok: true; code: string } | { ok: false; problems: { message: string; line?: number }[] } };
-async function chunk(): Promise<Chunk> {
+type Chunk = { compileApp(s: string): { ok: true; code: string } | { ok: false; problems: { message: string; line?: number }[] } };
+type Runtime = { runtime: string; css: string };
+async function load<T>(name: string): Promise<T> {
   const manifest = JSON.parse(readFileSync(path.join(root, "dist/chunks/manifest.json"), "utf8")) as { entries: Record<string, string> };
-  return import(pathToFileURL(path.join(root, "dist/chunks", manifest.entries["react-app"])).href);
+  return import(pathToFileURL(path.join(root, "dist/chunks", manifest.entries[name])).href);
 }
+/** The compiler, as the server's iris_check loads it. */
+const chunk = () => load<Chunk>("react-app");
 
 describe("iris-react kit", () => {
   it("compiles every kit example with the committed chunk", async () => {
@@ -83,10 +86,21 @@ describe("app documents", () => {
   });
 
   it("ships a frame runtime that is safe to inline and needs no eval", async () => {
-    const { runtime, css } = await chunk();
+    const { runtime, css } = await load<Runtime>("react-runtime");
     expect(runtime).not.toMatch(/<\/script|<!--/i);
     expect(runtime).not.toMatch(/\beval\(|new Function\(/);
     expect(css).not.toMatch(/<\/style/i);
+  });
+
+  it("keeps the compiler free of the browser runtime and the kit's docs", async () => {
+    const compiler = (await chunk()) as Chunk & Partial<Runtime>;
+    expect(compiler.runtime).toBeUndefined();
+    const manifest = JSON.parse(readFileSync(path.join(root, "dist/chunks/manifest.json"), "utf8")) as { entries: Record<string, string> };
+    const text = readFileSync(path.join(root, "dist/chunks", manifest.entries["react-app"]), "utf8");
+    // A kit example (docs) would carry this sentence; the frame runtime carries React's.
+    expect(text).not.toContain("is saved with the card");
+    expect(text).not.toMatch(/react\.production|__SECRET_INTERNALS|createRoot/);
+    expect(text.length).toBeLessThan(260_000);
   });
 });
 

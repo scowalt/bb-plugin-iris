@@ -7,7 +7,7 @@ import * as ReactDOM from "react-dom";
 import * as ReactDOMClient from "react-dom/client";
 import * as JSXRuntime from "react/jsx-runtime";
 import * as Kit from "./kit";
-import { MODULES } from "../../core/react-kit";
+import { MODULES } from "../../core/react-kit-meta";
 
 /** The name the app's script carries, so stack frames point at its lines. */
 const FILE = "iris-app.tsx";

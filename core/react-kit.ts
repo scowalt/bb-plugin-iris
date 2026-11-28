@@ -2,7 +2,12 @@
 // component, run in the same sandboxed frame as ```iris-app with Iris's own
 // primitives. This file is the single description of that kit: the agent's
 // docs, the gallery, the import check and the tests all read it, and the
-// frame runtime (chunks/react-frame) implements exactly these names.
+// frame runtime (chunks/react-frame) implements exactly these names. The names,
+// the module list and the import checks live in ./react-kit-meta, which the
+// runtime bundles import without these docs.
+import { KIT_EXPORTS, MODULES, checkImports, missingKitImports, type AppProblem } from "./react-kit-meta";
+
+export { KIT_EXPORTS, MODULES, checkImports, missingKitImports, type AppProblem };
 
 export interface KitProp {
   /** TypeScript-ish type, as agents read it. */
@@ -282,91 +287,6 @@ export const KIT_HELPERS = {
   fmt: 'fmt(value, format): formats a number the way the components do, e.g. fmt(0.42, "percent").',
   iris: "iris.insert(text) / iris.send(text) / iris.copy(text) / iris.openUrl(url) / iris.submit(value): the bridge; each works only from a click, and send and submit first show the person the exact text to confirm.",
 } as const;
-
-export const KIT_EXPORTS: readonly string[] = [...KIT.map((k) => k.name), ...Object.keys(KIT_HELPERS)];
-
-/** What the frame's require() resolves; anything else fails with a readable error. */
-export const MODULES = ["react", "react/jsx-runtime", "react-dom", "react-dom/client", "iris", "lucide-react"] as const;
-
-export interface AppProblem {
-  message: string;
-  line?: number;
-}
-
-/**
- * Import mistakes sucrase can't see: a module the frame doesn't have, or a
- * name "iris" doesn't export. Pure text scan, run before compiling.
- */
-export function checkImports(source: string): AppProblem[] {
-  const out: AppProblem[] = [];
-  // Line numbers counted forward once: imports come in order, so the scan never re-reads the start.
-  let counted = 0;
-  let line = 1;
-  const lineAt = (i: number) => {
-    for (let k = source.indexOf("\n", counted); k !== -1 && k < i; k = source.indexOf("\n", k + 1)) line++;
-    counted = Math.max(counted, i);
-    return line;
-  };
-  // Only statements that start a line: an import quoted in a string or a comment is not one.
-  // Each statement is read with simple, non-overlapping steps, so a long or unfinished import line
-  // can't make the scan backtrack.
-  const starts = /^[ \t]*import\b/gm;
-  for (let start = starts.exec(source); start && out.length < 20; start = starts.exec(source)) {
-    // One statement: up to the next line that starts another import, at most 4000 characters.
-    const window = source.slice(start.index, start.index + 4000);
-    const nextImport = /\n[ \t]*import\b/.exec(window.slice(1));
-    const text = nextImport ? window.slice(0, nextImport.index + 1) : window;
-    const head = /^[ \t]*import/.exec(text)?.[0].length ?? 0;
-    const rest = text.slice(head);
-    // import.meta and import() are expressions, not import statements.
-    if (/^\s*[.(]/.test(rest)) continue;
-    let clause: string | undefined;
-    let mod: string | undefined;
-    const bare = /^\s*["']([^"'\n]+)["']/.exec(rest);
-    if (bare) mod = bare[1];
-    else {
-      const from = /\bfrom\s*["']([^"'\n]+)["']/.exec(rest);
-      if (!from) continue;
-      clause = rest.slice(0, from.index);
-      // A semicolon or a quote before "from" means this "from" belongs to something else.
-      if (/[;"'`]/.test(clause)) continue;
-      mod = from[1];
-    }
-    if (clause !== undefined && /^\s+type\b/.test(clause)) continue;
-    const m = { index: start.index, 1: clause?.replace(/^\s+(?:type\s+)?/, "").trim() };
-    if (!(MODULES as readonly string[]).includes(mod)) {
-      out.push({ message: `"${mod}" isn't available: an iris-react app can import only ${MODULES.filter((x) => !x.includes("/")).join(", ")}`, line: lineAt(m.index) });
-      continue;
-    }
-    if (mod === "iris" && m[1]) {
-      const named = /\{([\s\S]*)\}/.exec(m[1])?.[1] ?? "";
-      for (const part of named.split(",")) {
-        const name = part.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0]?.trim();
-        if (!name || part.trim().startsWith("type ")) continue;
-        if (!KIT_EXPORTS.includes(name)) out.push({ message: `"iris" has no ${name}. It exports ${KIT_EXPORTS.join(", ")}`, line: lineAt(m.index) });
-      }
-    }
-  }
-  return out;
-}
-
-/**
- * Kit components drawn without an import, read from sucrase's output (types
- * gone, strings still strings, lines unchanged). An imported kit name compiles
- * to _iris.Card; a bare one would reach a DOM global like Text, or nothing.
- */
-export function missingKitImports(compiled: string): AppProblem[] {
-  const out: AppProblem[] = [];
-  const seen = new Set<string>();
-  for (const m of compiled.matchAll(/\bjsxs?\.call\(void 0, ([A-Z][A-Za-z0-9]*)(?![\w.])/g)) {
-    const name = m[1];
-    if (seen.has(name) || !KIT.some((k) => k.name === name)) continue;
-    seen.add(name);
-    if (new RegExp(`\\b(function|class|const|let|var)\\s+${name}\\b`).test(compiled)) continue;
-    out.push({ message: `<${name}> is used but not imported: add it to the import from "iris"`, line: compiled.slice(0, m.index).split("\n").length });
-  }
-  return out;
-}
 
 function kitReference(k: KitSpec): string {
   const props = Object.entries(k.props).map(([n, p]) => `${n}${p.required ? "*" : ""}: ${p.type}${p.def !== undefined ? ` = ${JSON.stringify(p.def)}` : ""}. ${p.doc}`);
