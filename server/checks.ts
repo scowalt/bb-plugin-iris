@@ -28,12 +28,16 @@ export const pendingLoad = () => new Promise<LoadResult>(() => undefined);
 /** A TSX module rather than Iris markup. Line-anchored and bounded, so it costs linear time on any input. */
 export function isReactApp(source: string): boolean {
   if (/^[ \t]*export[ \t]+default\b/m.test(source)) return true;
-  const IMPORT = /^[ \t]*import\s/gm;
-  for (let m = IMPORT.exec(source); m; m = IMPORT.exec(source)) {
-    // One import statement: up to its semicolon, and never more than 2,000 characters.
-    const rest = source.slice(m.index, m.index + 2000);
-    const semi = rest.indexOf(";");
-    if (/\bfrom\s*["'](react|iris|lucide-react)["']/.test(semi < 0 ? rest : rest.slice(0, semi))) return true;
+  const starts = [...source.matchAll(/^[ \t]*import\s/gm)].map((m) => m.index);
+  for (let k = 0; k < starts.length; k++) {
+    // One import statement: up to its semicolon, the next import or 2,000 characters, so the
+    // statements read never overlap and the whole scan stays proportional to the source.
+    const from = starts[k];
+    const limit = Math.min(starts[k + 1] ?? source.length, from + 2000);
+    const span = source.slice(from, limit);
+    const semi = span.indexOf(";");
+    const statement = semi >= 0 ? span.slice(0, semi) : span;
+    if (/\bfrom\s*["'](react|iris|lucide-react)["']/.test(statement)) return true;
   }
   return false;
 }
