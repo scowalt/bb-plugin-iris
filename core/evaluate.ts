@@ -481,6 +481,10 @@ export function binary(op: string, l: unknown, r: unknown): unknown {
 
 /** How a value reads as text inside prose or a template string. At most MAX_STRING characters: a list or object shared many times inside itself can't blow up. */
 export function toText(v: unknown): string {
+  // Scalars first, with nothing allocated: grids and tables call this for every cell.
+  if (typeof v === "string") return v;
+  if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Math.round(v * 1e6) / 1e6);
+  if (v == null || v === false || v === true) return v === true ? "true" : v === false ? "false" : "";
   return textOf(v, { left: MAX_STRING }, new Set());
 }
 
