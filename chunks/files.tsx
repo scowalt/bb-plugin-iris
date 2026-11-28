@@ -25,6 +25,7 @@ import {
 } from "../core/files";
 import { PROBE_RANGES, collectionStart, fontSignature, hexCode, mapTables, readFont, sfntTables, visibleCodepoint, woff2Directory, woffDirectory, type FontInfo, type TableGetter } from "../core/font";
 import { formatBytes } from "../core/format";
+import { readHead } from "../core/read-head";
 import type { RpcContract } from "../shared/rpc";
 import type { ViewProps } from "../ui/render";
 import { errorText, fetchBytes, headSizes, inFolder, sampleObjectUrl, useFileUrl, useFolder, type FolderState } from "./file-access";
@@ -379,7 +380,8 @@ export function AssetGalleryView({ props }: ViewProps) {
     void Promise.all(
       svgs.map((a) =>
         fetch(a.url, { credentials: "same-origin", signal: ctl.signal })
-          .then((r) => (r.ok ? r.text() : ""))
+          // The size sits in the opening tag: read the first 8 KB, never a whole (possibly huge) file.
+          .then((r) => (r.ok ? readHead(r) : ""))
           .then((t) => [a.path, svgSize(t)] as const)
           .catch(() => [a.path, null] as const),
       ),
