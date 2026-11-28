@@ -85,9 +85,9 @@ export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: 
 
   bb.agents.registerTool({
     name: "iris_check",
-    description: "Checks an ```iris block before you send it (syntax, components, props, load() files, inputs at their ends) and outlines what the person will see; compiles an ```iris-react module.",
+    description: "Checks an ```iris block (syntax, props, load() files, input bounds) and outlines it; compiles ```iris-react.",
     instructions: mainInstructions(deps.stance),
-    parameters: object({ source: str("The block without its ``` lines") }, ["source"]),
+    parameters: object({ source: str("Block without ``` lines") }, ["source"]),
     presentation: { label: { pending: "Checking Iris card", completed: "Checked Iris card" }, suppress: true },
     execute: validated(CHECK_PARAMS, async ({ source }, ctx) => {
       const r = await checks.checkSource(source, ctx.threadId ?? null);
@@ -97,7 +97,7 @@ export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: 
 
   bb.agents.registerTool({
     name: "iris_docs",
-    description: 'Every prop (type, default, meaning) and a working example for the Iris components you name; "React" gives the iris-react kit, "bb" the bb: data shapes.',
+    description: 'Props and example for named Iris components; "React" for iris-react kit, "bb" for bb: data.',
     instructions: docsIndex.text,
     parameters: object({ components: { type: "array", items: { type: "string" }, description: 'e.g. ["Chart", "Table"]' } }, ["components"]),
     presentation: { label: { pending: "Reading Iris docs", completed: "Read Iris docs" }, suppress: true },
@@ -106,7 +106,7 @@ export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: 
 
   bb.agents.registerTool({
     name: "iris_examples",
-    description: 'Working examples for whole component families (the index headings); "Recipes" for patterns that combine them.',
+    description: 'Examples for component families (index headings); "Recipes" for combined patterns.',
     instructions: examplesIndex.text,
     parameters: object({ families: { type: "array", items: { type: "string" }, description: 'e.g. ["Planning", "Charts"]' } }, ["families"]),
     presentation: { label: { pending: "Reading Iris examples", completed: "Read Iris examples" }, suppress: true },
@@ -157,13 +157,13 @@ export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: 
 
   bb.agents.registerTool({
     name: "iris_pin",
-    description: "Pins a live Iris card beside this thread's chat, where it stays in view (a build, a job, a status). Give source, or a file it re-reads every 3 s. Checked first; the same id replaces a pin; at most 5.",
+    description: "Pins a live Iris card beside this thread's chat (max 5). Pass source, or file (re-read every 3 s). Checked first; same id replaces.",
     parameters: object({
       source: str("Iris markup"),
-      file: str("e.g. $BB_THREAD_STORAGE/status.iris"),
+      file: str("Path, e.g. $BB_THREAD_STORAGE/status.iris"),
       title: { type: "string" },
       id: str("a-z, 0-9, dashes"),
-      alert_when: str('Alerts the person when this turns true, e.g. build.state == "failed"'),
+      alert_when: str('Iris expr, e.g. build.state == "failed"'),
       alert_message: { type: "string" },
     }),
     presentation: { label: { pending: "Pinning a card", completed: "Pinned a card" } },
@@ -178,7 +178,7 @@ export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: 
 
   bb.agents.registerTool({
     name: "iris_unpin",
-    description: "Unpins a card from beside this thread's chat by its id, or every pin with all: true.",
+    description: "Unpins a card by id, or all with all: true.",
     parameters: object({ id: { type: "string" }, all: { type: "boolean" } }),
     presentation: { label: { pending: "Unpinning", completed: "Unpinned" } },
     execute: validated(UNPIN_PARAMS, async ({ id, all }, ctx) => {
@@ -191,7 +191,7 @@ export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: 
 
   bb.agents.registerTool({
     name: "iris_pins",
-    description: "Lists the cards pinned beside this thread's chat, with their ids.",
+    description: "Lists this thread's pinned cards with ids.",
     parameters: object({}),
     presentation: { label: { pending: "Reading pins", completed: "Read pins" }, suppress: true },
     async execute(_input: unknown, ctx: ToolContext) {
@@ -202,7 +202,7 @@ export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: 
 
   bb.agents.registerTool({
     name: "iris_cards",
-    description: "Lists this thread's Iris cards, newest last, with what the person set in each (sliders, picks, notes).",
+    description: "Lists this thread's Iris cards and what the person set in each.",
     parameters: object({}),
     presentation: { label: { pending: "Reading cards", completed: "Read cards" }, suppress: true },
     async execute(_input: unknown, ctx: ToolContext) {
@@ -213,8 +213,8 @@ export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: 
 
   bb.agents.registerTool({
     name: "iris_card_set",
-    description: "Sets <state> inputs in one of this thread's Iris cards, to show a scenario in the card the person has; values keep their types. Checked first; an open card redraws.",
-    parameters: object({ card: { type: ["string", "integer"], description: "Its id from iris_cards" }, values: { type: "object", description: 'e.g. {"seats": 20}' } }, ["card", "values"]),
+    description: "Sets <state> inputs in a card in this thread (same types). Checked first; an open card redraws.",
+    parameters: object({ card: { type: ["string", "integer"], description: "Id from iris_cards" }, values: { type: "object", description: 'e.g. {"seats": 20}' } }, ["card", "values"]),
     presentation: { label: { pending: "Setting a card's inputs", completed: "Set a card's inputs" } },
     execute: validated(SET_PARAMS, async ({ card, values }, ctx) => {
       if (!inThread(ctx)) return noThread("iris_card_set");

@@ -17,62 +17,59 @@ const families = exampleFamilies();
 export const TOOLS = [
   {
     name: "iris_docs",
-    description: 'Returns every prop (type, default, meaning) and a working example for the Iris components you name; "React" gives the iris-react kit, "bb" the bb: live data shapes.',
-    inputSchema: { type: "object", properties: { components: { type: "array", items: { type: "string", minLength: 1, maxLength: 40 }, minItems: 1, maxItems: 10, description: 'Component names, e.g. ["Chart", "Table"]' } }, required: ["components"], additionalProperties: false },
+    description: 'Props and example for named Iris components; "React" for iris-react kit, "bb" for bb: data.',
+    inputSchema: { type: "object", properties: { components: { type: "array", items: { type: "string", minLength: 1, maxLength: 40 }, minItems: 1, maxItems: 10, description: 'e.g. ["Chart", "Table"]' } }, required: ["components"], additionalProperties: false },
   },
   {
     name: "iris_examples",
-    description: 'Returns working Iris examples for every component in the families you name; "Recipes" gives patterns that combine components and tools (a status card that follows a file, a Variants picker).',
-    inputSchema: { type: "object", properties: { families: { type: "array", items: { type: "string", enum: [...families] }, minItems: 1, maxItems: 6, description: 'Component families, e.g. ["Planning", "Charts"]' } }, required: ["families"], additionalProperties: false },
+    description: 'Examples for component families (index headings); "Recipes" for combined patterns.',
+    inputSchema: { type: "object", properties: { families: { type: "array", items: { type: "string", minLength: 1, maxLength: 40 }, minItems: 1, maxItems: 6, description: 'e.g. ["Planning", "Charts"]' } }, required: ["families"], additionalProperties: false },
   },
   {
     name: "iris_check",
-    description:
-      "Checks an ```iris block before you send it: syntax, unknown components or props, missing required props, files load() can't read, errors that only appear when an input moves to its ends, and a text outline of what the person will see. An ```iris-react module is compiled and its imports checked.",
-    inputSchema: { type: "object", properties: { source: { type: "string", minLength: 1, maxLength: 200_000, description: "The block's content without the ``` lines (Iris markup or an iris-react module)" } }, required: ["source"], additionalProperties: false },
+    description: "Checks an ```iris block (syntax, props, load() files, input bounds) and outlines it; compiles ```iris-react.",
+    inputSchema: { type: "object", properties: { source: { type: "string", minLength: 1, maxLength: 200_000, description: "Block without ``` lines" } }, required: ["source"], additionalProperties: false },
   },
   { name: "iris_ask", description: ASK_DESCRIPTION, inputSchema: ASK_PARAMETERS },
   {
     name: "iris_pin",
-    description:
-      "Pins a live Iris card beside this thread's conversation, where it stays in view and keeps refreshing while the chat scrolls on (a build, a fleet's status, a job). Give source (Iris markup) or file (a thread storage or workspace path holding the card, re-read every 3 s, so rewriting the file updates the pin). The card is checked first; one with errors isn't pinned. Pinning again with the same id replaces the pin; its alert stays unless you give a new one. At most 5 pins per thread.",
+    description: "Pins a live Iris card beside this thread's chat (max 5). Pass source, or file (re-read every 3 s). Checked first; same id replaces.",
     inputSchema: {
       type: "object",
       properties: {
-        source: { type: "string", minLength: 1, maxLength: 100_000, description: "The card's Iris markup, without the ``` lines" },
-        file: { type: "string", minLength: 1, maxLength: 2000, description: "A path such as $BB_THREAD_STORAGE/status.iris whose content is the card; the pin follows the file" },
-        title: { type: "string", minLength: 1, maxLength: 120, description: "Shown above the pin; default the card's title" },
-        id: { type: "string", minLength: 1, maxLength: 40, description: "Stable id (lowercase, digits, dashes); default from the title" },
-        alert_when: { type: "string", minLength: 1, maxLength: 500, description: 'Alert the person when this Iris expression over the card\'s names turns true, e.g. build.state == "failed" (checked every 30 s: a mark on the pin, a toast, the thread marked unread; no phone push)' },
-        alert_message: { type: "string", minLength: 1, maxLength: 200, description: "What the alert says; default the card's title" },
+        source: { type: "string", minLength: 1, maxLength: 100_000, description: "Iris markup" },
+        file: { type: "string", minLength: 1, maxLength: 2000, description: "Path, e.g. $BB_THREAD_STORAGE/status.iris" },
+        title: { type: "string", minLength: 1, maxLength: 120 },
+        id: { type: "string", minLength: 1, maxLength: 40, description: "a-z, 0-9, dashes" },
+        alert_when: { type: "string", minLength: 1, maxLength: 500, description: 'Iris expr, e.g. build.state == "failed"' },
+        alert_message: { type: "string", minLength: 1, maxLength: 200 },
       },
       additionalProperties: false,
     },
   },
   {
     name: "iris_unpin",
-    description: "Unpins a card from beside this thread's conversation by its id, or every pin with all: true.",
-    inputSchema: { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: 40, description: "The pin's id, from iris_pins" }, all: { type: "boolean", description: "Unpin every card in this thread" } }, additionalProperties: false },
+    description: "Unpins a card by id, or all with all: true.",
+    inputSchema: { type: "object", properties: { id: { type: "string", minLength: 1, maxLength: 40 }, all: { type: "boolean" } }, additionalProperties: false },
   },
   {
     name: "iris_pins",
-    description: "Lists the cards pinned beside this thread's conversation: id, title, source or file, and who pinned each.",
+    description: "Lists this thread's pinned cards with ids.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "iris_cards",
-    description: "Lists this thread's Iris cards, newest last, with what the person set in each (slider values, picks, typed notes, stored values), so you can act on a card's state without asking.",
+    description: "Lists this thread's Iris cards and what the person set in each.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "iris_card_set",
-    description:
-      "Sets inputs in one of this thread's Iris cards: a slider, a pick, a field, any <state> it declares. Name the card by its id from iris_cards (or its #) and give the values by state name; each keeps its type. The card is checked with the new values first, and an open card redraws with them. Use it to show the person a scenario in the card they already have instead of sending a new one.",
+    description: "Sets <state> inputs in a card in this thread (same types). Checked first; an open card redraws.",
     inputSchema: {
       type: "object",
       properties: {
-        card: { type: ["integer", "string"], description: 'The card\'s id from iris_cards ("<message>#<index>", stable) or its number' },
-        values: { type: "object", description: 'Input values by state name, e.g. {"seats": 20, "plan": "Pro"}', additionalProperties: true },
+        card: { type: ["string", "integer"], description: "Id from iris_cards" },
+        values: { type: "object", description: 'e.g. {"seats": 20}', additionalProperties: true },
       },
       required: ["card", "values"],
       additionalProperties: false,

@@ -150,10 +150,10 @@ describe("eval aggregation", () => {
 
 describe("eval tools", () => {
   it("serves every agent tool bb registers, with the same descriptions", () => {
-    const server = readFileSync(new URL("../server.ts", import.meta.url), "utf8");
+    const server = readFileSync(new URL("../server/tools.ts", import.meta.url), "utf8");
     const registered = [...server.matchAll(/registerTool\(\{\s*name: "(iris_\w+)"/g)].map((m) => m[1]).sort();
     expect(TOOLS.map((t) => t.name).sort()).toEqual(registered);
-    // A JS string literal in server.ts, read back as text.
+    // A JS string literal in server/tools.ts, read back as text.
     const flat = server.replace(/\\"/g, '"').replace(/\\'/g, "'").replace(/\\`/g, "`");
     for (const t of TOOLS) if (t.name !== "iris_ask") expect(flat, t.name).toContain(t.description);
   });

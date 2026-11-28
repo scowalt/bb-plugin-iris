@@ -22,16 +22,16 @@ export function askLabels(title: string): { pending: string; completed: string }
 // cannot be called at all. The other limits (sizes, minutes, one of source, react or html) are checked when the
 // tool runs, and how to write a picker is in ASK_INSTRUCTIONS, which bb sends as text outside that budget.
 export const ASK_DESCRIPTION =
-  "Asks the person a rich question in a picker that waits for the answer (compare designs, tune weights, edit a table, approve a plan) and returns it as JSON. Plain questions go through the host's ask mode.";
+  "Waiting picker for a rich choice (mockups, weights, table, plan); returns JSON. Plain questions use ask mode.";
 
 export const ASK_PARAMETERS = {
   type: "object",
   properties: {
-    title: { type: "string", description: "The question" },
-    source: { type: "string", description: "Iris markup for the picker" },
-    html: { type: "string", description: "Or a full HTML page" },
-    react: { type: "string", description: "Or an iris-react module" },
-    timeoutMinutes: { type: "integer", description: "Default 60" },
+    title: { type: "string", description: "Question" },
+    source: { type: "string", description: "Iris markup" },
+    html: { type: "string", description: "HTML page" },
+    react: { type: "string", description: "iris-react TSX" },
+    timeoutMinutes: { type: "integer", description: "Minutes, default 60" },
   },
   required: ["title"],
   additionalProperties: false,

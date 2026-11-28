@@ -22,8 +22,8 @@ describe("agent tools", () => {
     const all = [...fake.tools.values()];
     expect(all.map((t) => t.name).sort()).toEqual(["iris_ask", "iris_card_set", "iris_cards", "iris_check", "iris_docs", "iris_examples", "iris_pin", "iris_pins", "iris_unpin"]);
     // 5,765 bytes before; bounds and enums are checked when a tool runs, not sent with it.
-    expect(all.reduce((n, t) => n + size(t), 0)).toBeLessThan(3_700);
-    expect(size(fake.tools.get("iris_pin") as never)).toBeLessThan(700);
+    expect(all.reduce((n, t) => n + size(t), 0)).toBeLessThan(3_150);
+    expect(size(fake.tools.get("iris_pin") as never)).toBeLessThan(620);
     expect(JSON.stringify(fake.tools.get("iris_examples")?.parameters)).not.toContain("enum");
     for (const t of all) expect(JSON.stringify(t.parameters), t.name).not.toMatch(/"(minLength|maxLength|minItems|maxItems)"/);
   });
