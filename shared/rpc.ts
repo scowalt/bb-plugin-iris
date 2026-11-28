@@ -5,23 +5,25 @@ import type { ChangesResult, CommitsResult, EnvironmentsResult, PatchResult, Pul
 import type { GeocodeResult, PhotoResult, TileResult } from "../core/web";
 
 const json = z.unknown();
+/** Every thread id the frontend sends is bounded: bb's ids are short, and a key built from one stays short too. */
 const threadId = z.string().min(1).max(64);
 
 export const rpcContract = defineRpcContract({
   /** Reads a workspace or thread-storage file for load() and Snippet, parsed by extension unless raw; tail gives the end of a growing log as {text, size, truncated}. */
   load_file: {
-    input: z.object({ threadId: z.string().min(1), path: z.string().min(1).max(2000), raw: z.boolean().optional(), tail: z.boolean().optional() }),
-    output: z.union([z.object({ ok: z.literal(true), value: json }), z.object({ ok: z.literal(false), error: z.string() })]),
+    input: z.object({ threadId, path: z.string().min(1).max(2000), raw: z.boolean().optional(), tail: z.boolean().optional() }),
+    // fingerprint: the file's content hash, so a live card can tell an unchanged re-read without comparing values.
+    output: z.union([z.object({ ok: z.literal(true), value: json, fingerprint: z.string().max(128).optional() }), z.object({ ok: z.literal(false), error: z.string() })]),
   },
   /** An image from the workspace or thread storage as a data URL. */
   load_image: {
-    input: z.object({ threadId: z.string().min(1), path: z.string().min(1).max(2000) }),
+    input: z.object({ threadId, path: z.string().min(1).max(2000) }),
     // final: reading again can't help (not an image type, over the size limit).
     output: z.union([z.object({ ok: z.literal(true), dataUrl: z.string() }), z.object({ ok: z.literal(false), error: z.string(), final: z.boolean().optional() })]),
   },
   /** A 3D model (.glb or .gltf) from the workspace or thread storage, base64, for Scene. */
   load_model: {
-    input: z.object({ threadId: z.string().min(1), path: z.string().min(1).max(2000) }),
+    input: z.object({ threadId, path: z.string().min(1).max(2000) }),
     output: z.union([z.object({ ok: z.literal(true), base64: z.string(), ext: z.enum(["glb", "gltf"]) }), z.object({ ok: z.literal(false), error: z.string() })]),
   },
   /** A workspace or thread-storage file to stream (players, PDFs, fonts): a bb preview URL that answers byte ranges, or a data URL when bb can't lease one. */
@@ -36,7 +38,7 @@ export const rpcContract = defineRpcContract({
   },
   /** Where a thread's files live, so links can open them. */
   thread_info: {
-    input: z.object({ threadId: z.string().min(1) }),
+    input: z.object({ threadId }),
     output: z.object({
       environmentId: z.string().nullable(),
       hostId: z.string().nullable(),
@@ -67,12 +69,12 @@ export const rpcContract = defineRpcContract({
   project_commits: { input: z.object({ threadId }), output: z.custom<CommitsResult>() },
   project_pull_request: { input: z.object({ threadId }), output: z.custom<PullRequestResult>() },
   project_environments: { input: z.object({ threadId }), output: z.custom<EnvironmentsResult>() },
-  /** ids: null for the thread's subthreads. */
   /** Live data from bb itself for load("bb:<source>"), scoped to the card's thread. */
   bb_data: {
     input: z.object({ threadId: z.string().min(1).max(64).nullable(), spec: z.string().min(3).max(300) }),
     output: z.union([z.object({ ok: z.literal(true), value: json }), z.object({ ok: z.literal(false), error: z.string() })]),
   },
+  /** ids: null for the thread's subthreads. */
   project_threads: {
     input: z.object({ threadId, ids: z.array(z.string().max(80)).max(100).nullable() }),
     output: z.custom<ThreadsResult>(),

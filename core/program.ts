@@ -51,7 +51,11 @@ export function compile(source: string): Program {
   return { source, nodes: result.nodes, states, lets, error: result.error, incomplete: result.incomplete };
 }
 
-export type LoadResult = { ok: true; value: unknown } | { ok: false; error: string };
+/**
+ * A read's answer. fingerprint, when the reader has one (a file's content hash), names the content:
+ * a live re-read with the same fingerprint is the same value, so the runtime skips comparing it.
+ */
+export type LoadResult = { ok: true; value: unknown; fingerprint?: string } | { ok: false; error: string };
 
 export interface RuntimeOptions {
   /** Reads a workspace or thread-storage file; resolves to parsed data, raw text, or with tail the end of a growing text file ({text, size, truncated}). */
@@ -79,6 +83,16 @@ interface LoadEntry {
   retryError?: string;
   /** When the current or last fetch started (ms), so slow sources can be re-read less often. */
   fetchedAt?: number;
+  /** The good value's fingerprint, when the reader gave one. */
+  fingerprint?: string;
+}
+
+/** Whether a re-read brought the value the entry already holds, as cheaply as the answer allows. */
+function sameValue(before: LoadEntry, r: { value: unknown; fingerprint?: string }): boolean {
+  if (before.value === r.value) return true;
+  if (before.fingerprint !== undefined && r.fingerprint !== undefined) return before.fingerprint === r.fingerprint;
+  if (typeof before.value === "string" || typeof r.value === "string") return false;
+  return JSON.stringify(before.value) === JSON.stringify(r.value);
 }
 
 /** Plugin sources are read from bb's page over HTTP: live cards re-read them at most this often. */
@@ -92,6 +106,8 @@ export class CardRuntime implements Host {
   readonly interp: Interpreter;
   readonly globals: Scope;
   private letCache = new Map<string, unknown>();
+  /** Each let by name (the first declaration wins), rebuilt when the program changes. */
+  private letIndex = new Map<string, Declaration>();
   private letBusy = new Set<string>();
   private letErrors = new Map<string, IrisError>();
   private loads = new Map<string, LoadEntry>();
@@ -105,6 +121,7 @@ export class CardRuntime implements Host {
     readonly options: RuntimeOptions = {},
   ) {
     this.program = program;
+    this.indexLets();
     this.globals = createGlobals(
       () => this.interp,
       () => this,
@@ -128,8 +145,14 @@ export class CardRuntime implements Host {
   /** A streaming update: keeps state already set, adds new declarations. */
   update(program: Program) {
     this.program = program;
+    this.indexLets();
     this.initStates();
     this.notify();
+  }
+
+  private indexLets() {
+    this.letIndex = new Map();
+    for (const d of this.program.lets) if (!this.letIndex.has(d.name)) this.letIndex.set(d.name, d);
   }
 
   private initStates() {
@@ -180,13 +203,13 @@ export class CardRuntime implements Host {
     this.notify();
   }
   hasLet(name: string) {
-    return this.program.lets.some((d) => d.name === name);
+    return this.letIndex.has(name);
   }
   getLet(name: string): unknown {
     if (this.letCache.has(name)) return this.letCache.get(name);
     const known = this.letErrors.get(name);
     if (known) throw known;
-    const d = this.program.lets.find((x) => x.name === name);
+    const d = this.letIndex.get(name);
     if (!d) return undefined;
     if (this.letBusy.has(name)) throw new IrisError(`${name} depends on itself`, d.node.start, d.node.end);
     this.letBusy.add(name);
@@ -265,10 +288,12 @@ export class CardRuntime implements Host {
         if (!r.ok) return failed(r.error);
         const before = this.loads.get(key);
         const goodAt = this.now();
-        const same = before !== undefined && before.status === "ok" && !before.retryError && JSON.stringify(before.value) === JSON.stringify(r.value);
+        const same = before !== undefined && before.status === "ok" && !before.retryError && sameValue(before, r);
         // A live refresh that changed nothing keeps the old value, so views keep
         // their memos (a 20,000-row grid doesn't re-index), and doesn't re-render.
-        this.loads.set(key, same ? { status: "ok", value: before.value, readAt: before.readAt, goodAt, fetchedAt: before.fetchedAt } : { status: "ok", value: r.value, readAt: before?.readAt, goodAt, fetchedAt: before?.fetchedAt });
+        // A fingerprint (the file's hash) decides that without serializing the value twice.
+        const fingerprint = r.fingerprint;
+        this.loads.set(key, same ? { status: "ok", value: before.value, readAt: before.readAt, goodAt, fetchedAt: before.fetchedAt, fingerprint: fingerprint ?? before.fingerprint } : { status: "ok", value: r.value, readAt: before?.readAt, goodAt, fetchedAt: before?.fetchedAt, fingerprint });
         if (!same) this.notify();
       },
       (cause: unknown) => failed(cause instanceof Error ? cause.message : String(cause)),

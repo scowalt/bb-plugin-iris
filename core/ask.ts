@@ -27,7 +27,7 @@ export const ASK_DESCRIPTION =
 export const ASK_PARAMETERS = {
   type: "object",
   properties: {
-    title: { type: "string", maxLength: 120, description: "The question" },
+    title: { type: "string", description: "The question" },
     source: { type: "string", description: "Iris markup for the picker" },
     html: { type: "string", description: "Or a full HTML page" },
     react: { type: "string", description: "Or an iris-react module" },

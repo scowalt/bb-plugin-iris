@@ -3,7 +3,8 @@
 // I/O; web-source.ts fetches, caps and caches. A block never supplies a URL:
 // it names a place or describes a photo, and the server builds the request.
 
-export const USER_AGENT = "Iris/0.1 (bb plugin; https://github.com/vburojevic/bb-plugin-iris)";
+/** The major version only: it names the client for the services Iris asks, without changing every release. */
+export const USER_AGENT = "Iris/1 (bb plugin; https://github.com/vburojevic/bb-plugin-iris)";
 
 /** Every host the server may fetch from, and nothing else. */
 export const WEB_HOSTS = ["tile.openstreetmap.org", "photon.komoot.io", "nominatim.openstreetmap.org", "commons.wikimedia.org", "upload.wikimedia.org", "thumb.wikimedia.org"] as const;
@@ -125,11 +126,28 @@ function entity(name: string): string | undefined {
   return m ? `${m[1]}${MARKS[m[2]]}`.normalize("NFC") : undefined;
 }
 
+/** Text with each <tag> replaced by a space; a "<" that never closes stays as text. */
+function stripTags(s: string): string {
+  let out = "";
+  let at = 0;
+  for (;;) {
+    const open = s.indexOf("<", at);
+    if (open < 0) return out + s.slice(at);
+    const close = s.indexOf(">", open + 1);
+    if (close < 0) return out + s.slice(at);
+    // Another "<" before the ">": this one never closed, so it is text.
+    const again = s.lastIndexOf("<", close);
+    out += s.slice(at, again) + " ";
+    at = close + 1;
+  }
+}
+
 /** Commons metadata is HTML; Iris shows it as plain text. */
 export function plainText(html: unknown, max = 240): string | undefined {
   if (typeof html !== "string") return undefined;
-  const t = html
-    .replace(/<[^>]*>/g, " ")
+  // Bounded first, then tags stripped in one pass: an unclosed "<" ends at the next one, so a run of
+  // them costs linear time (a /<[^>]*>/ scan from every "<" to the end is quadratic).
+  const t = stripTags(html.slice(0, 20_000))
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
       if (e[0] === "#") {
         const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);

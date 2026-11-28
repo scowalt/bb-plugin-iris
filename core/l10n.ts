@@ -317,7 +317,7 @@ export function placeholders(s: string): string[] {
     const kind = /[diuUD]/.test(t) ? "d" : /[fFeEgGaA]/.test(t) ? "f" : /[sS@]/.test(t) ? "@" : t;
     out.push(`%${kind}`);
   }
-  for (const m of s.matchAll(NAMED)) out.push(`{${m[1] ?? m[2]}}`);
+  for (const m of s.slice(0, 20_000).matchAll(NAMED)) out.push(`{${m[1] ?? m[2]}}`);
   return out.sort();
 }
 

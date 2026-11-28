@@ -1,5 +1,6 @@
 import { CardRuntime, compile, type LoadResult } from "./program";
 import { didYouMean } from "./text";
+import { firstCardTitle } from "./pins";
 
 // The thread's own Iris cards, found in its agent messages, with what the person set in each.
 // A card's saved inputs live under a key that ends "item:<message id>#<language>#<index>", where
@@ -31,7 +32,7 @@ export function cardsInMessage(messageId: string, text: string): CardRef[] {
       if (close && close[1][0] === open.marker[0] && close[1].length >= open.marker.length) {
         if (IRIS.has(open.language)) {
           const source = open.body.join("\n");
-          const title = /<Card\b[^>]*?\btitle="([^"]{1,120})"/.exec(source)?.[1] ?? /<title>([^<]{1,120})<\/title>/.exec(source)?.[1] ?? `${open.language} block`;
+          const title = firstCardTitle(source) ?? /<title>([^<]{1,120})<\/title>/.exec(source)?.[1] ?? `${open.language} block`;
           out.push({ message: messageId, index: out.length, language: open.language, title, source });
         }
         open = null;

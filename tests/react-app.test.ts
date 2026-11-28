@@ -55,7 +55,8 @@ describe("iris-react kit", () => {
     const guide = reactGuide();
     for (const k of KIT) expect(guide).toContain(`<${k.name}>`);
     expect(docsFor(["React"])).toBe(guide);
-    for (const k of KIT) expect(mainInstructions("eager")).toContain(k.name);
+    // The instructions point at the kit's docs instead of listing every component in each session.
+    expect(mainInstructions("eager")).toContain('iris_docs(["React"])');
     expect(mainInstructions("eager")).toContain("```iris-react");
   });
 });

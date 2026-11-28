@@ -29,6 +29,7 @@ import {
   type ThreadStatus,
   type ThreadsResult,
 } from "./core/project";
+import { TtlCache } from "./server/cache";
 
 // ---------- the parts of bb--git and bb--github-pr-status Iris reads ----------
 
@@ -127,9 +128,13 @@ const prOutput = z.record(z.string(), prRow);
 
 // ---------- helpers ----------
 
-const PATCH_BATCH = 25;
 const MAX_SUBTHREADS = 200;
 const MAX_PROJECT_THREADS = 500;
+/**
+ * How long a thread row and a checkout's git status are reused. A card opening several diffs, or
+ * several project cards on one screen, asks bb once; a commit shows within a few seconds.
+ */
+export const PROJECT_CACHE_MS = 3000;
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -181,22 +186,34 @@ export interface ProjectSource {
   changes(threadId: string, target: ChangesTarget, paths: string[] | null): Promise<ChangesResult>;
   patch(threadId: string, target: ChangesTarget, path: string, revision: string): Promise<PatchResult>;
   commits(threadId: string): Promise<CommitsResult>;
-  pullRequest(threadId: string): Promise<PullRequestResult>;
+  /** branch: false skips reading the checkout for the branch name (bb:pr doesn't show it). */
+  pullRequest(threadId: string, opts?: { branch?: boolean }): Promise<PullRequestResult>;
   environments(threadId: string): Promise<EnvironmentsResult>;
   threads(threadId: string, ids: string[] | null): Promise<ThreadsResult>;
 }
 
-export function createProjectSource(bb: BbPluginApi): ProjectSource {
+export function createProjectSource(bb: BbPluginApi, opts: { now?: () => number } = {}): ProjectSource {
   const sdk = bb.sdk;
+  type Thread = Awaited<ReturnType<typeof sdk.threads.get>>;
+  const threadRows = new TtlCache<{ ok: true; thread: Thread } | ProjectFailure>(1000, opts.now);
+  const statuses = new TtlCache<z.infer<typeof statusOutput>>(500, opts.now);
 
-  async function thread(threadId: string) {
-    try {
-      const t = await sdk.threads.get({ threadId });
-      if (t.deletedAt !== null) return failure("not-found", "This thread was deleted");
-      return { ok: true as const, thread: t };
-    } catch {
-      return failure("no-thread", "bb has no such thread");
-    }
+  /** The card's thread, shared for PROJECT_CACHE_MS; a failure is asked again next time. */
+  function thread(threadId: string) {
+    return threadRows.get(
+      threadId,
+      PROJECT_CACHE_MS,
+      async () => {
+        try {
+          const t = await sdk.threads.get({ threadId });
+          if (t.deletedAt !== null) return failure("not-found", "This thread was deleted");
+          return { ok: true as const, thread: t };
+        } catch {
+          return failure("no-thread", "bb has no such thread");
+        }
+      },
+      (r) => r.ok,
+    );
   }
 
   async function environmentOf(threadId: string) {
@@ -206,9 +223,12 @@ export function createProjectSource(bb: BbPluginApi): ProjectSource {
     return { ok: true as const, environmentId: t.thread.environmentId, projectId: t.thread.projectId };
   }
 
-  async function status(environmentIds: string[]) {
+  /** Git status for checkouts; one checkout's status is shared for PROJECT_CACHE_MS and while in flight. */
+  async function status(environmentIds: string[]): Promise<z.infer<typeof statusOutput>> {
     if (!environmentIds.length) return {};
-    return sdk.plugins.callRpc({ pluginId: "bb--git", method: "status", input: { keys: environmentIds }, outputSchema: statusOutput });
+    const read = () => sdk.plugins.callRpc({ pluginId: "bb--git", method: "status", input: { keys: environmentIds }, outputSchema: statusOutput });
+    if (environmentIds.length > 1) return read();
+    return statuses.get(environmentIds[0], PROJECT_CACHE_MS, read, (r) => r[environmentIds[0]]?.outcome === "available");
   }
 
   async function workspaceOf(environmentId: string) {
@@ -343,11 +363,11 @@ export function createProjectSource(bb: BbPluginApi): ProjectSource {
       }
     },
 
-    async pullRequest(threadId) {
+    async pullRequest(threadId, opts) {
       try {
         const env = await environmentOf(threadId);
         if (!env.ok) return env;
-        const [rows, ws] = await Promise.all([pullRequests([env.environmentId]), workspaceOf(env.environmentId).catch(() => null)]);
+        const [rows, ws] = await Promise.all([pullRequests([env.environmentId]), opts?.branch === false ? null : workspaceOf(env.environmentId).catch(() => null)]);
         const row = rows[env.environmentId];
         const branch = ws && ws.ok ? branchOf(ws.workspace) : null;
         const environmentId = env.environmentId;

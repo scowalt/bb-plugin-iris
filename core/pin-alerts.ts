@@ -17,11 +17,14 @@ export function alertSyntaxError(when: string): string | null {
   }
 }
 
+/** A condition runs in the background every 30 s: it gets a smaller step budget than a rendered card. */
+export const ALERT_STEP_BUDGET = 50_000;
+
 /**
  * Whether the condition holds for the card. held is null while something it reads is still
  * loading, so a slow source never fires or clears an alert.
  */
-export function checkAlert(source: string, when: string, preloaded: Map<string, LoadResult>): AlertCheck {
+export function checkAlert(source: string, when: string, preloaded: Map<string, LoadResult>, budget?: number): AlertCheck {
   const program = compile(source);
   if (program.error) return { ok: false, error: program.error.message };
   let expr;
@@ -35,6 +38,7 @@ export function checkAlert(source: string, when: string, preloaded: Map<string, 
   let waiting = false;
   const runtime = new CardRuntime(program, {
     preloaded,
+    budget,
     load: () => {
       waiting = true;
       return new Promise<LoadResult>(() => undefined);

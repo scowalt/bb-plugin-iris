@@ -3,14 +3,14 @@
 // its extremes. Used by the iris_check tool, `bb iris check`, and tests.
 
 import { betterWay } from "./better";
-import { normalizeTone } from "./tones";
+import { TONES, normalizeTone } from "./tones";
 import type { ElementNode, Expr, Node } from "./ast";
 import { findComponent, ALL_TAG_NAMES, type ComponentSpec, type PropSpec } from "./catalog";
 import { IrisError, Scope, isActionValue, isElementValue, isFnValue, isPendingValue, toText } from "./evaluate";
 import { FORMAT_NAMES } from "./format";
-import { CardRuntime, DECLARATION_TAGS, type Program, type RuntimeOptions, asIrisError, compile, position } from "./program";
+import { CardRuntime, DECLARATION_TAGS, type LoadResult, type Program, type RuntimeOptions, asIrisError, compile, position } from "./program";
 import { didYouMean, collapse } from "./text";
-import { CONTENT_CHECKS } from "./content-checks";
+import { CONTENT_CHECKS, isNotice } from "./content-checks";
 import { arrangement, normalizeKanban } from "./kanban";
 import { readabilityHint, shapeHint } from "./shape-hints";
 
@@ -37,13 +37,17 @@ const HTML_HINTS: Record<string, string> = {
   section: "Card", hr: "Divider", label: "Text", strong: "Text with **bold**", b: "Text with **bold**",
 };
 
+const CHECK_NOW = () => Date.parse("2026-01-01T12:00:00Z");
+
 export function check(source: string, options: RuntimeOptions = {}): CheckReport {
   const program = compile(source);
   const issues: Issue[] = [];
+  const seen = new Set<string>();
   const add = (severity: Issue["severity"], message: string, at: number, when?: string) => {
     const { line, col } = position(source, at);
     const key = `${message}@${line}`;
-    if (issues.some((i) => `${i.message}@${i.line}` === key)) return;
+    if (seen.has(key)) return;
+    seen.add(key);
     issues.push({ severity, message, line, col, when });
   };
   if (program.error) add("error", program.error.message, program.error.start);
@@ -52,14 +56,15 @@ export function check(source: string, options: RuntimeOptions = {}): CheckReport
   const used = new Set<string>();
   staticCheck(program.nodes, add, used, program);
 
-  const runtime = new CardRuntime(program, { ...options, now: options.now ?? (() => Date.parse("2026-01-01T12:00:00Z")) });
+  const now = options.now ?? CHECK_NOW;
+  const runtime = new CardRuntime(program, { ...options, now });
   for (const [name, err] of runtime.initErrors) add("error", `<state ${name}>: ${err.message}`, err.start ?? 0);
   const outline: string[] = [];
   walk(program.nodes, runtime, runtime.globals, 0, outline, (err) => add("error", err.message, err.start ?? 0), (message, at) => add("warning", message, at));
 
   // Move every input to its extremes and see what breaks.
   for (const variant of inputVariants(program, runtime)) {
-    const r = new CardRuntime(program, { ...options, now: options.now ?? (() => Date.parse("2026-01-01T12:00:00Z")) });
+    const r = new CardRuntime(program, { ...options, now });
     for (const [k, v] of Object.entries(variant)) r.state.set(k, v);
     const when = Object.entries(variant)
       .map(([k, v]) => `${k} = ${JSON.stringify(v)}`)
@@ -68,6 +73,31 @@ export function check(source: string, options: RuntimeOptions = {}): CheckReport
   }
 
   return { ok: !issues.some((i) => i.severity === "error"), issues, outline: outline.join("\n"), components: [...used] };
+}
+
+/** The key a load() call reads under, as RuntimeOptions.preloaded keys it. */
+export const loadKey = (path: string, raw: boolean, tail?: boolean) => `${tail ? "tail:" : raw ? "raw:" : ""}${path}`;
+
+/**
+ * Every source the card's load() calls ask for, found in one light pass: the card and each input
+ * variant evaluated once, without the outline, hints or data checks a full check() adds. Loads stay
+ * pending, so nothing is read here.
+ */
+export function loadRequests(source: string, options: Pick<RuntimeOptions, "saved" | "now" | "budget"> = {}): string[] {
+  const program = compile(source);
+  if (program.error) return [];
+  const asked = new Set<string>();
+  const load = (p: string, raw: boolean, tail?: boolean) => (asked.add(loadKey(p, raw, tail)), new Promise<LoadResult>(() => undefined));
+  const now = options.now ?? CHECK_NOW;
+  const base = new CardRuntime(program, { ...options, now, load });
+  const ignore = () => undefined;
+  walk(program.nodes, base, base.globals, 0, [], ignore, undefined, true);
+  for (const variant of inputVariants(program, base)) {
+    const r = new CardRuntime(program, { ...options, now, load });
+    for (const [k, v] of Object.entries(variant)) r.state.set(k, v);
+    walk(program.nodes, r, r.globals, 0, [], ignore, undefined, true);
+  }
+  return [...asked];
 }
 
 function staticCheck(nodes: Node[], add: (s: Issue["severity"], m: string, at: number) => void, used: Set<string>, program: Program) {
@@ -112,6 +142,9 @@ function staticCheck(nodes: Node[], add: (s: Issue["severity"], m: string, at: n
   visit(nodes);
 }
 
+/** Props whose value can be written between a raw, text or markdown component's tags instead. */
+const CHILD_PROPS = new Set(["children", "text", "patch", "content", "code", "source", "markdown", "log"]);
+
 function checkProps(n: ElementNode, spec: ComponentSpec, add: (s: Issue["severity"], m: string, at: number) => void, stateNames: Set<string>) {
   const given = new Set(n.attrs.map((a) => a.name));
   const hasSpread = given.has("...");
@@ -132,10 +165,12 @@ function checkProps(n: ElementNode, spec: ComponentSpec, add: (s: Issue["severit
     }
   }
   if (hasSpread) return;
+  const hasChildren = n.children.some((c) => c.kind !== "text" || c.value.trim());
   for (const [name, prop] of Object.entries(spec.props)) {
     if (!prop.required || given.has(name)) continue;
-    // Children can stand in for a text prop on raw components.
-    if ((spec.children === "raw" || spec.children === "text" || spec.children === "markdown") && n.children.length) continue;
+    // Children stand in only for the prop that holds the content itself (a Diff's patch, a
+    // DocReview's text), never for the others: <Diff> still needs its path, <Empty> its title.
+    if ((spec.children === "raw" || spec.children === "text" || spec.children === "markdown") && hasChildren && CHILD_PROPS.has(name)) continue;
     add("error", `<${spec.name}> needs ${name} (${prop.doc})`, n.start);
   }
 }
@@ -155,7 +190,6 @@ function literalCheck(spec: ComponentSpec, name: string, prop: PropSpec, v: unkn
   }
 }
 
-/** Evaluates everything the renderer would, writing a readable outline. */
 /** Notes on what won't fit a chat column (about 680 px wide, 360 on a phone), from the evaluated props. */
 const CHAT_PX = 680;
 function layoutHints(name: string, props: Record<string, unknown>, n: ElementNode): string[] {
@@ -178,7 +212,13 @@ function layoutHints(name: string, props: Record<string, unknown>, n: ElementNod
   return out;
 }
 
-function walk(nodes: Node[], rt: CardRuntime, scope: Scope, depth: number, out: string[], fail: (e: IrisError) => void, hint?: (message: string, at: number) => void) {
+type Hint = (message: string, at: number) => void;
+
+/**
+ * Evaluates everything the renderer would, writing a readable outline. hint (the main pass only)
+ * collects warnings; light (load collection) skips the outline's data checks and sample calls.
+ */
+function walk(nodes: Node[], rt: CardRuntime, scope: Scope, depth: number, out: string[], fail: (e: IrisError) => void, hint?: Hint, light = false) {
   const pad = "  ".repeat(depth);
   for (const n of nodes) {
     if (n.kind === "text") {
@@ -190,7 +230,7 @@ function walk(nodes: Node[], rt: CardRuntime, scope: Scope, depth: number, out: 
       try {
         rt.interp.steps = 0;
         const v = rt.interp.eval(n.expr, scope);
-        renderValue(v, rt, depth, out, fail);
+        renderValue(v, rt, depth, out, fail, hint, light);
       } catch (cause) {
         fail(asIrisError(cause, n));
       }
@@ -212,10 +252,15 @@ function walk(nodes: Node[], rt: CardRuntime, scope: Scope, depth: number, out: 
     const { props, errors } = rt.props(n, scope);
     for (const e of errors.values()) fail(e);
     if (n.name === "") {
-      walk(n.children, rt, scope, depth, out, fail, hint);
+      walk(n.children, rt, scope, depth, out, fail, hint, light);
       continue;
     }
     if (!spec) continue;
+    if (light) {
+      for (const v of Object.values(props)) if (isElementValue(v)) renderValue(v, rt, depth + 1, out, fail, undefined, true);
+      if (spec.children !== "raw") walk(n.children, rt, scope, depth + 1, out, fail, undefined, true);
+      continue;
+    }
     out.push(`${pad}${describe(spec, props)}`);
     if (hint) for (const h of layoutHints(spec.name, props, n)) hint(`<${spec.name}> ${h}`, n.start);
     if (hint) {
@@ -234,9 +279,15 @@ function walk(nodes: Node[], rt: CardRuntime, scope: Scope, depth: number, out: 
         hint(`<${spec.name} ${k}> is empty${fieldsHint(a.value, rt, scope)}`, a.start);
       }
     }
-    for (const problem of CONTENT_CHECKS[spec.name]?.(props) ?? []) fail(new IrisError(`<${spec.name}> ${problem}`, n.start, n.end));
+    if (hint) evaluatedCheck(spec, n, props, hint);
+    const text = spec.children === "raw" || spec.children === "text" || spec.children === "markdown" ? childText(n) : "";
+    for (const problem of CONTENT_CHECKS[spec.name]?.(props, text) ?? []) {
+      // A note that the view shows only part of the data is worth knowing, not an error.
+      if (isNotice(problem)) hint?.(`<${spec.name}> ${problem}`, n.start);
+      else fail(new IrisError(`<${spec.name}> ${problem}`, n.start, n.end));
+    }
     for (const [k, v] of Object.entries(props)) {
-      if (isElementValue(v)) renderValue(v, rt, depth + 1, out, fail);
+      if (isElementValue(v)) renderValue(v, rt, depth + 1, out, fail, hint);
       const sample = spec.calls?.[k];
       if (sample && isFnValue(v)) {
         try {
@@ -247,11 +298,60 @@ function walk(nodes: Node[], rt: CardRuntime, scope: Scope, depth: number, out: 
           fail(new IrisError(`<${spec.name} ${k}> fails when called with (${sample.map((x) => JSON.stringify(x)).join(", ")}): ${cause instanceof Error ? cause.message : String(cause)}`, at.start, at.end));
         }
       }
-      if (isFnValue(v) && spec.props[k]?.type !== "handler") {
-        // Render functions (Table column render, tone) run per row; try the first row.
+    }
+    // Column render and tone functions run once per row: try them on the first row.
+    if (Array.isArray(props.columns)) columnCheck(spec, n, props, rt, depth, out, fail, hint);
+    if (spec.children !== "raw") walk(n.children, rt, scope, depth + 1, out, fail, hint);
+  }
+}
+
+/** The text written between a raw, text or markdown component's tags. */
+function childText(n: ElementNode): string {
+  return n.children.map((c) => (c.kind === "text" ? c.value : "")).join("");
+}
+
+/**
+ * Props written as expressions, checked once evaluated: an enum or tone that came out as a word
+ * the component doesn't know, a number prop that came out as text. Literal props are checked
+ * statically; these are warnings, since the value can depend on data.
+ */
+function evaluatedCheck(spec: ComponentSpec, n: ElementNode, props: Record<string, unknown>, hint: Hint) {
+  for (const a of n.attrs) {
+    if (!a.value || a.value.t === "lit" || a.name === "..." || a.name === "key") continue;
+    const prop = spec.props[a.name];
+    const v = props[a.name];
+    if (!prop || v == null || v === "" || isPendingValue(v)) continue;
+    if ((prop.type === "enum" || prop.type === "tone") && prop.values && typeof v === "string" && !prop.values.includes(v) && !(prop.type === "tone" && normalizeTone(v))) {
+      const betterWord = a.name === "better" && prop.values.includes("up") && betterWay(v) !== undefined && prop.values.includes(betterWay(v) as string);
+      if (!betterWord) hint(`<${spec.name} ${a.name}> came out as "${v.slice(0, 40)}": use one of ${prop.values.join(", ")}`, a.start);
+    }
+    if (prop.type === "number" && typeof v === "string" && Number.isNaN(Number(v))) hint(`<${spec.name} ${a.name}> came out as "${v.slice(0, 40)}", which isn't a number`, a.start);
+  }
+}
+
+/** A Table or DataGrid column's render and tone functions, called with the first row as the view calls them. */
+function columnCheck(spec: ComponentSpec, n: ElementNode, props: Record<string, unknown>, rt: CardRuntime, depth: number, out: string[], fail: (e: IrisError) => void, hint?: Hint) {
+  const rows = props.rows ?? props.data;
+  const first = Array.isArray(rows) ? rows[0] : undefined;
+  if (!first || typeof first !== "object" || Array.isArray(first) || isPendingValue(first)) return;
+  const at = n.attrs.find((a) => a.name === "columns") ?? n;
+  for (const col of props.columns as unknown[]) {
+    if (!col || typeof col !== "object" || Array.isArray(col)) continue;
+    const c = col as Record<string, unknown>;
+    const key = typeof c.key === "string" ? c.key : null;
+    if (!key) continue;
+    const value = (first as Record<string, unknown>)[key];
+    for (const fn of ["render", "tone"] as const) {
+      if (!isFnValue(c[fn])) continue;
+      try {
+        rt.interp.steps = 0;
+        const result = rt.interp.call(c[fn], [value, first]);
+        if (fn === "render") renderValue(result, rt, depth + 1, [], fail, hint);
+        else if (hint && typeof result === "string" && result && !normalizeTone(result)) hint(`<${spec.name}> column "${key}" tone came out as "${result.slice(0, 40)}" for the first row: use one of ${TONES.join(", ")}`, at.start);
+      } catch (cause) {
+        fail(new IrisError(`<${spec.name}> column "${key}" ${fn} fails on the first row: ${cause instanceof Error ? cause.message : String(cause)}`, at.start, at.end));
       }
     }
-    if (spec.children !== "raw") walk(n.children, rt, scope, depth + 1, out, fail, hint);
   }
 }
 
@@ -270,13 +370,13 @@ function fieldsHint(e: Expr, rt: CardRuntime, scope: Scope): string {
   }
 }
 
-function renderValue(v: unknown, rt: CardRuntime, depth: number, out: string[], fail: (e: IrisError) => void) {
+function renderValue(v: unknown, rt: CardRuntime, depth: number, out: string[], fail: (e: IrisError) => void, hint?: Hint, light = false) {
   if (Array.isArray(v)) {
-    for (const x of v) renderValue(x, rt, depth, out, fail);
+    for (const x of v) renderValue(x, rt, depth, out, fail, hint, light);
     return;
   }
   if (isElementValue(v)) {
-    walk([v.node], rt, v.scope, depth, out, fail);
+    walk([v.node], rt, v.scope, depth, out, fail, hint, light);
     return;
   }
   if (v == null || typeof v === "boolean" || isActionValue(v) || isFnValue(v)) return;
@@ -315,6 +415,8 @@ function brushVariant(props: Record<string, unknown>): { from: unknown; to: unkn
   return xs.length > 1 ? [{ from: xs[0], to: xs[1], xs: xs.slice(0, 2) }] : [];
 }
 
+const optionValue = (o: unknown) => (typeof o === "object" && o ? ((o as { value?: unknown }).value ?? (o as { label?: unknown }).label) : o);
+
 /** Each input's extremes, one variant per value, capped. */
 function inputVariants(program: Program, rt: CardRuntime): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
@@ -342,11 +444,11 @@ function inputVariants(program: Program, rt: CardRuntime): Record<string, unknow
           case "Segmented":
           case "Select":
           case "Radio":
-            if (Array.isArray(props.options)) for (const o of props.options.slice(0, 8)) out.push({ [name]: typeof o === "object" && o ? (o as { value?: unknown }).value ?? (o as { label?: unknown }).label : o });
+            if (Array.isArray(props.options)) for (const o of props.options.slice(0, 8)) out.push({ [name]: optionValue(o) });
             break;
           case "Checklist":
             out.push({ [name]: [] });
-            if (Array.isArray(props.options)) out.push({ [name]: props.options.map((o) => (typeof o === "object" && o ? (o as { value?: unknown }).value ?? (o as { label?: unknown }).label : o)) });
+            if (Array.isArray(props.options)) out.push({ [name]: props.options.map(optionValue) });
             break;
           case "Input":
           case "TextArea":
@@ -357,6 +459,41 @@ function inputVariants(program: Program, rt: CardRuntime): Record<string, unknow
             break;
           case "Board":
             out.push({ [name]: arrangement(normalizeKanban(props.items, props.columns).board) });
+            break;
+          case "Rank":
+            // The order the person sets: none yet, as given, and reversed.
+            if (Array.isArray(props.options)) {
+              const values = props.options.slice(0, 20).map(optionValue);
+              out.push({ [name]: [] }, { [name]: values }, { [name]: values.slice().reverse() });
+            }
+            break;
+          case "ColorInput":
+            out.push({ [name]: "#000000" }, { [name]: "#ffffff" });
+            break;
+          case "DateInput":
+            for (const k of ["min", "max"]) if (typeof props[k] === "string" && props[k]) out.push({ [name]: props[k] });
+            break;
+          case "Variants":
+          case "Tabs": {
+            // Each variant or tab the person can open, by the value (or label) its child carries.
+            const key = spec.name === "Variants" ? "value" : "label";
+            for (const child of n.children.filter((c): c is ElementNode => c.kind === "element").slice(0, 8)) {
+              const v = rt.props(child, rt.globals).props[key];
+              if (typeof v === "string" || typeof v === "number") out.push({ [name]: v });
+            }
+            break;
+          }
+          case "Table":
+          case "DataGrid":
+            // The selected or clicked row: none, then the first.
+            out.push({ [name]: null });
+            if (Array.isArray(props.rows) && props.rows[0] && typeof props.rows[0] === "object") out.push({ [name]: props.rows[0] });
+            break;
+          case "MarkUp":
+            out.push({ [name]: [] });
+            break;
+          case "DocReview":
+            out.push({ [name]: {} });
             break;
         }
       }
