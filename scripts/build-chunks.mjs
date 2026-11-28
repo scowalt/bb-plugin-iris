@@ -7,7 +7,8 @@
 //
 // Each entry is built on its own, with code splitting, so a dynamic import()
 // becomes its own file (Scene's glTF loader) and editing one chunk re-hashes only
-// that chunk. Files are written uncompressed: the server compresses on request.
+// that chunk. Files are written uncompressed; serveChunks in server.ts compresses
+// them on request (until it does, they go out as they are).
 // It also writes core/catalog/runtime-data.ts, the slim catalog the main bundle
 // uses, from the full catalog.
 import { build } from "esbuild";
