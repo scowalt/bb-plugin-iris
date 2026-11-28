@@ -5,9 +5,11 @@ import { cn } from "../../lib/utils";
 import { formatValue, type NumberFormat } from "../../core/format";
 import { toText } from "../../core/evaluate";
 import { useEnv } from "../env";
-import { type Tone, toneColor } from "../palette";
+import { type Tone, inkOn, toneColor } from "../palette";
 
 export { cn };
+export { rovingStop, rovingTarget, useRovingGroup, type RovingGroup, type RovingOptions, type RovingOrientation } from "../roving";
+export { useInView, useNow, usePageVisible, usePausableInterval, useShowing } from "../timers";
 
 export const GAP: Record<string, string> = { none: "gap-0", sm: "gap-2", md: "gap-3", lg: "gap-5" };
 
@@ -41,12 +43,20 @@ export function ToneDot({ tone, className }: { tone: unknown; className?: string
   return <span aria-hidden className={cn("inline-block size-2 shrink-0 rounded-full", className)} style={{ background: color }} />;
 }
 
+/**
+ * Text that reads on a solid fill: black or white by the fill's luminance. A fill given as a CSS
+ * variable can't be measured here, so it keeps the theme's background, which pairs with theme tokens.
+ */
+export function inkFor(fill: string): string {
+  return /^\s*var\(/.test(fill) ? "var(--background)" : inkOn(fill);
+}
+
 /** A soft chip in a tone color. */
 export function Chip({ tone, children, variant = "soft", icon, className }: { tone?: unknown; children: ReactNode; variant?: string; icon?: unknown; className?: string }) {
   const color = useTone(tone);
   const style: CSSProperties = color
     ? variant === "solid"
-      ? { background: color, color: "var(--background, #fff)" }
+      ? { background: color, color: inkFor(color) }
       : variant === "outline"
         ? { boxShadow: `inset 0 0 0 1px ${color}`, color }
         : { background: `color-mix(in oklab, ${color} 14%, transparent)`, color }

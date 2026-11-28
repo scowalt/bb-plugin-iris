@@ -1,7 +1,7 @@
 // Small pieces the codework views share (chunk "codework").
 
-import { InlineError, cn, useEnv } from "@iris/ui";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { InlineError, cn, useEnv, useNow as useSharedNow } from "@iris/ui";
+import { useCallback, type ReactNode, type RefObject } from "react";
 import type { ElementNode } from "../core/ast";
 import { IrisError, isPendingValue } from "../core/evaluate";
 
@@ -41,15 +41,9 @@ export function readFile(env: ReturnType<typeof useEnv>, path: string, opts: { r
   }
 }
 
-/** Re-renders every `ms` while mounted. */
-export function useNow(ms: number, on = true): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!on) return;
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms, on]);
-  return now;
+/** Re-renders every `ms` while mounted, resting while the window hides, `ref` is scrolled away, or `on` is false. */
+export function useNow(ms: number, on = true, ref?: RefObject<Element | null>): number {
+  return useSharedNow(ms, { on, ref });
 }
 
 export function Problems({ list, what }: { list: string[]; what: string }) {

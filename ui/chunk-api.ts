@@ -20,13 +20,18 @@ import { Chip, Glyph, Shimmer, cn, num, str, useTone } from "./views/kit";
 import { CompareView } from "./views/evidence";
 import { literalStrings, useLoadedImages } from "./files";
 import { useWipeDrag } from "./wipe";
+import { rovingTarget, useRovingGroup } from "./roving";
+import { useInView, useNow, usePageVisible, usePausableInterval, useShowing } from "./timers";
 
 export type { GlSlot } from "./gl";
+export type { RovingGroup, RovingOptions, RovingOrientation } from "./roving";
+export type { ClockOptions } from "./timers";
 export { chunkEntryUrl, sampleUrl };
 export { Chip, CompareView, Glyph, InlineError, literalStrings, Prose, Shimmer, cn, hexColor, num, sequentialRamp, str, themeVar, useEnv, useGlSlot };
 export { renderNodes, renderValue, runCells };
 export { AppFrame, Lightbox, findComponent, options, same, useBound, useLoadedImages, useTone };
 export { inkOn, toneColor, tooClose, useWipeDrag };
+export { rovingTarget, useInView, useNow, usePageVisible, usePausableInterval, useRovingGroup, useShowing };
 
 export const CHUNK_API = {
   get useEnv() { return useEnv; },
@@ -61,4 +66,11 @@ export const CHUNK_API = {
   get same() { return same; },
   get useLoadedImages() { return useLoadedImages; },
   get useTone() { return useTone; },
+  get useRovingGroup() { return useRovingGroup; },
+  get rovingTarget() { return rovingTarget; },
+  get useNow() { return useNow; },
+  get usePausableInterval() { return usePausableInterval; },
+  get useShowing() { return useShowing; },
+  get useInView() { return useInView; },
+  get usePageVisible() { return usePageVisible; },
 };

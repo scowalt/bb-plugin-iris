@@ -194,6 +194,33 @@ function recompute(force = false) {
   for (const fn of subscribers) fn(cached);
 }
 
+type MutationLike = { type: string; target: { nodeName: string; parentNode?: { nodeName: string } | null }; addedNodes?: ArrayLike<{ nodeName: string }>; removedNodes?: ArrayLike<{ nodeName: string }> };
+
+const SHEET = new Set(["STYLE", "LINK"]);
+
+/**
+ * Whether a change in <head> can touch the theme: a stylesheet added, removed or edited. bb edits
+ * the page title as threads change, adds scripts and meta tags; none of that recomputes the palette.
+ */
+export function themeMutation(records: ArrayLike<MutationLike>): boolean {
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i];
+    const t = r.target;
+    if (r.type === "characterData") {
+      if (t.parentNode && SHEET.has(t.parentNode.nodeName)) return true;
+      continue;
+    }
+    if (SHEET.has(t.nodeName)) return true;
+    if (r.type === "childList") {
+      for (const list of [r.addedNodes, r.removedNodes]) {
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) if (SHEET.has(list[k].nodeName)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** Recomputes when bb swaps its theme: class or style changes, a new or edited stylesheet, or a system light/dark switch. */
 function watchTheme() {
   if (watching || typeof window === "undefined") return;
@@ -207,7 +234,9 @@ function watchTheme() {
     const mo = new MutationObserver(schedule);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-mode"] });
     if (document.body) mo.observe(document.body, { attributes: true, attributeFilter: ["class", "style", "data-theme"] });
-    if (document.head) mo.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true });
+    // <head> changes often (the title follows the thread); only stylesheet changes count.
+    const head = new MutationObserver((records) => themeMutation(records) && schedule());
+    if (document.head) head.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["href", "media", "disabled", "rel"] });
   }
   window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", schedule);
   // A cheap safety net for theme changes no observer sees: compare a few computed tokens.

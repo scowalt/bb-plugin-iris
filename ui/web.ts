@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import type { GeoHit, Photo, WebFailure } from "../core/web";
 import type { RpcContract } from "../shared/rpc";
+import { LruMap } from "./lru";
 
 type Rpc = ReturnType<typeof useRpc<RpcContract>>;
 
@@ -111,7 +112,10 @@ export function useGeocode(queries: (string | undefined)[]): GeoState[] {
 
 export type PhotoState = { status: "loading" } | { status: "ok"; photo: Photo } | { status: "error"; error: string; code: WebFailure["code"] };
 
-const photos = new Map<string, Promise<PhotoState>>();
+/** Photos by size and query. Each is a whole data URL, so only the most recently used stay. */
+export const PHOTO_CACHE_ENTRIES = 32;
+export const PHOTO_CACHE_BYTES = 32 * 1024 * 1024;
+const photos = new LruMap<string, Promise<PhotoState>>(PHOTO_CACHE_ENTRIES, PHOTO_CACHE_BYTES);
 
 export function usePhoto(query: string, width: number): PhotoState {
   const rpc = useRpc<RpcContract>();
@@ -129,8 +133,14 @@ export function usePhoto(query: string, width: number): PhotoState {
         (r): PhotoState => (r.ok ? { status: "ok", photo: r.photo } : { status: "error", error: r.error, code: r.code }),
         (e: unknown): PhotoState => ({ status: "error", error: failure(e).error, code: "failed" }),
       );
-      photos.set(key, p);
-      p.then((s) => s.status === "error" && s.code !== "not_found" && photos.delete(key));
+      const asked = p;
+      photos.set(key, asked);
+      asked.then((s) => {
+        if (photos.peek(key) !== asked) return;
+        if (s.status === "error") {
+          if (s.code !== "not_found") photos.delete(key);
+        } else if (s.status === "ok") photos.setWeight(key, s.photo.dataUrl.length);
+      });
     }
     setState({ key, s: { status: "loading" } });
     p.then((s) => live && setState({ key, s }));

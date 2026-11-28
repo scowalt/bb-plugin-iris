@@ -2,7 +2,7 @@
 // a release would trip on, and a tile per locale. Reading and checking the
 // files lives in core/l10n.ts.
 
-import { Chip, Glyph, InlineError, Shimmer, cn, num, str, useEnv } from "@iris/ui";
+import { Chip, Glyph, InlineError, Shimmer, cn, num, str, useEnv, useRovingGroup } from "@iris/ui";
 import { useMemo, useState, type ReactNode } from "react";
 import { isPendingValue } from "../core/evaluate";
 import { type IssueKind, type LocaleSummary, type StringsRow, readStrings, reviewStrings } from "../core/l10n";
@@ -116,20 +116,7 @@ export function StringsTableView({ props }: ViewProps) {
                 </button>
               ) : null}
             </label>
-            <div className="flex shrink-0 rounded-full bg-muted/70 p-0.5 text-[12px]" role="tablist" aria-label="Rows">
-              {(["issues", "all"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  role="tab"
-                  aria-selected={effective === m}
-                  onClick={() => (setMode(m), setLimit(PAGE))}
-                  className={cn("inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 tabular-nums", effective === m ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}
-                >
-                  {m === "issues" ? `With issues ${withIssues.length}` : `All ${rows.length}`}
-                </button>
-              ))}
-            </div>
+            <RowTabs value={effective} onChange={(m) => (setMode(m), setLimit(PAGE))} labels={{ issues: `With issues ${withIssues.length}`, all: `All ${rows.length}` }} />
           </div>
           {totalIssues ? (
             <div className="iris-scroll-x -mx-0.5 mb-2 flex gap-1.5 overflow-x-auto px-0.5 pb-0.5" role="group" aria-label="Issue filters">
@@ -311,3 +298,25 @@ function Cell({ row, locale, isSource, onPick }: { row: StringsRow; locale: stri
   );
 }
 
+/** Which rows show: one Tab stop, arrow keys switch. */
+function RowTabs({ value, onChange, labels }: { value: "issues" | "all"; onChange: (m: "issues" | "all") => void; labels: Record<"issues" | "all", string> }) {
+  const modes = ["issues", "all"] as const;
+  const tabs = useRovingGroup({ count: modes.length, active: modes.indexOf(value), onMove: (i) => onChange(modes[i]) });
+  return (
+    <div className="flex shrink-0 rounded-full bg-muted/70 p-0.5 text-[12px]" role="tablist" aria-label="Rows" {...tabs.group}>
+      {modes.map((m, i) => (
+        <button
+          key={m}
+          type="button"
+          role="tab"
+          aria-selected={value === m}
+          {...tabs.item(i)}
+          onClick={() => onChange(m)}
+          className={cn("inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 tabular-nums", value === m ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}
+        >
+          {labels[m]}
+        </button>
+      ))}
+    </div>
+  );
+}

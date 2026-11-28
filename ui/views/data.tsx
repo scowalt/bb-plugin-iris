@@ -87,6 +87,11 @@ function humanize(key: string): string {
   return spaced ? spaced[0].toUpperCase() + spaced.slice(1) : key;
 }
 
+/** Whether the hidden table still needs a measure for these rows at this width. */
+function withTableDep(measured: { key: object; width: number } | null, key: object, width: number): boolean {
+  return measured?.key !== key || measured.width !== width;
+}
+
 export function TableView({ props }: ViewProps) {
   const env = useEnv();
   const pending = isPendingValue(props.rows);
@@ -115,6 +120,20 @@ export function TableView({ props }: ViewProps) {
   // Keyed by the row's place in the data, which holds when bb rebuilds the row objects on a re-render.
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set());
   const [cut, setCut] = useState<ReadonlySet<number>>(() => new Set());
+  const rowIndex = useMemo(() => new Map(rows.map((r, k) => [r, k])), [rows]);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let out = q ? rows.filter((r) => cols.some((c) => toText(r[c.key]).toLowerCase().includes(q))) : rows;
+    if (sort) out = [...out].sort((a, b) => sort.dir * defaultCompare(a[sort.key], b[sort.key]));
+    return out;
+  }, [rows, cols, query, sort]);
+  const shown = useMemo(() => filtered.slice(page * pageSize, page * pageSize + pageSize), [filtered, page, pageSize]);
+  // What the hidden table was last measured for. While rows stack, the table renders again only
+  // when what it would show changes, so cell renderers don't run twice on every render.
+  const measureKey = useMemo(() => ({}), [shown, cols, props.dense]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What the hidden table was last measured for: its rows and the card's width.
+  const [measured, setMeasured] = useState<{ key: object; width: number } | null>(null);
+  // Measured after layout, only when the table's content or room changes (not on every render).
   useLayoutEffect(() => {
     if (!table.current) return;
     setNeed(table.current.offsetWidth);
@@ -125,17 +144,12 @@ export function TableView({ props }: ViewProps) {
         if ([...tr.cells].some((td) => td.scrollWidth > td.clientWidth + 1)) next.add(k);
       });
     setCut((prev) => (prev.size === next.size && [...next].every((k) => prev.has(k)) ? prev : next));
-  });
-  const rowIndex = useMemo(() => new Map(rows.map((r, k) => [r, k])), [rows]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    let out = q ? rows.filter((r) => cols.some((c) => toText(r[c.key]).toLowerCase().includes(q))) : rows;
-    if (sort) out = [...out].sort((a, b) => sort.dir * defaultCompare(a[sort.key], b[sort.key]));
-    return out;
-  }, [rows, cols, query, sort]);
+    setMeasured((prev) => (prev?.key === measureKey && prev.width === width ? prev : { key: measureKey, width }));
+    // withTable: the table mounting again (new rows, a new width) is what needs measuring.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [measureKey, open, width, pending, withTableDep(measured, measureKey, width)]);
   if (pending) return <Shimmer className="h-32" />;
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const shown = filtered.slice(page * pageSize, page * pageSize + pageSize);
   const clickable = props.onRowClick != null;
   const toggleSort = (key: string) => {
     setPage(0);
@@ -145,6 +159,9 @@ export function TableView({ props }: ViewProps) {
   // hidden, reports how wide it has to be.
   const stacked = width > 0 && cols.length >= 3 && need > width + 4;
   stackedRef.current = stacked;
+  // Stacked and already measured for these rows at this width: the hidden table can stay out of
+  // the tree. A new width brings it back for one measure, so a widened card can unstack.
+  const withTable = !stacked || withTableDep(measured, measureKey, width);
   // Without prose columns, every column but the last hugs its content and the last takes the rest,
   // so short tables read as a tight grid instead of spreading their columns across the card.
   const compact = !cols.some((c) => c.wrap || c.fluid) && cols.length > 1;
@@ -162,62 +179,68 @@ export function TableView({ props }: ViewProps) {
         </div>
       ) : null}
       {stacked ? <StackedRows cols={cols} rows={shown} onRowClick={clickable ? (r) => env.run(props.onRowClick, [r]) : null} /> : null}
-      <div className={cn("iris-scroll-x -mx-1 overflow-x-auto px-1", stacked && "pointer-events-none invisible absolute h-0 overflow-hidden")} style={stacked ? { width } : undefined} aria-hidden={stacked || undefined}>
-        <table ref={table} className={cn("w-full border-collapse text-[13px] tabular-nums", props.dense ? "[&_td]:py-1" : "[&_td]:py-1.5")}>
-          <thead>
-            <tr>
-              {cols.map((c, k) => (
-                <th key={c.key} scope="col" className={cn("whitespace-nowrap border-b border-border px-2 pb-1.5 text-xs font-medium text-muted-foreground first:pl-0 last:pr-0", c.align === "right" ? "text-right" : c.align === "center" ? "text-center" : "text-left")} style={c.width ? { width: c.width } : compact && k < cols.length - 1 && !c.render ? { width: "1%", paddingRight: "1.5rem" } : undefined}>
-                  <button type="button" onClick={() => toggleSort(c.key)} className={cn("inline-flex items-center gap-1 hover:text-foreground", sort?.key === c.key && "text-foreground")} aria-sort={sort?.key === c.key ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
-                    {c.label}
-                    {sort?.key === c.key ? <Glyph name={sort.dir === 1 ? "arrow-up" : "arrow-down"} size={11} /> : null}
-                  </button>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((r, k) => {
-              const at = rowIndex.get(r) ?? -1;
-              const isOpen = open.has(at);
-              // A row with a cut cell opens in full on a click or Enter (and closes again), unless the card gave rows their own click.
-              const opens = !clickable && (isOpen || cut.has(k));
-              const toggle = () =>
-                setOpen((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(at)) next.delete(at);
-                  else next.add(at);
-                  return next;
-                });
-              return (
-                <tr
-                  key={k}
-                  className={cn("group", (clickable || opens) && "cursor-pointer", opens && "outline-none focus-visible:bg-state-hover")}
-                  onClick={
-                    clickable
-                      ? () => env.run(props.onRowClick, [r])
-                      : opens
-                        ? (e) => {
-                            // A link or button inside the row does its own thing, and selecting text isn't a click on the row.
-                            if ((e.target as HTMLElement).closest("a, button, input, select, textarea") || String(getSelection() ?? "")) return;
-                            toggle();
-                          }
+      {withTable ? (
+        <div className={cn("iris-scroll-x -mx-1 overflow-x-auto px-1", stacked && "pointer-events-none invisible absolute h-0 overflow-hidden")} style={stacked ? { width } : undefined} aria-hidden={stacked || undefined}>
+          <table ref={table} className={cn("w-full border-collapse text-[13px] tabular-nums", props.dense ? "[&_td]:py-1" : "[&_td]:py-1.5")}>
+            <thead>
+              <tr>
+                {cols.map((c, k) => (
+                  <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.dir === 1 ? "ascending" : "descending") : undefined} className={cn("whitespace-nowrap border-b border-border px-2 pb-1.5 text-xs font-medium text-muted-foreground first:pl-0 last:pr-0", c.align === "right" ? "text-right" : c.align === "center" ? "text-center" : "text-left")} style={c.width ? { width: c.width } : compact && k < cols.length - 1 && !c.render ? { width: "1%", paddingRight: "1.5rem" } : undefined}>
+                    <button type="button" onClick={() => toggleSort(c.key)} className={cn("inline-flex items-center gap-1 hover:text-foreground", sort?.key === c.key && "text-foreground")}>
+                      {c.label}
+                      {sort?.key === c.key ? <Glyph name={sort.dir === 1 ? "arrow-up" : "arrow-down"} size={11} /> : null}
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((r, k) => {
+                const at = rowIndex.get(r) ?? -1;
+                const isOpen = open.has(at);
+                // A row with a cut cell opens in full on a click or Enter (and closes again), unless the card gave rows their own click.
+                const opens = !clickable && (isOpen || cut.has(k));
+                const toggle = () =>
+                  setOpen((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(at)) next.delete(at);
+                    else next.add(at);
+                    return next;
+                  });
+                return (
+                  <tr
+                    key={k}
+                    className={cn("group", (clickable || opens) && "cursor-pointer outline-none focus-visible:bg-state-hover")}
+                    onClick={
+                      clickable
+                        ? () => env.run(props.onRowClick, [r])
+                        : opens
+                          ? (e) => {
+                              // A link or button inside the row does its own thing, and selecting text isn't a click on the row.
+                              if ((e.target as HTMLElement).closest("a, button, input, select, textarea") || String(getSelection() ?? "")) return;
+                              toggle();
+                            }
+                          : undefined
+                    }
+                    onKeyDown={
+                      clickable || opens
+                        ? (e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), clickable ? env.run(props.onRowClick, [r]) : toggle())
                         : undefined
-                  }
-                  onKeyDown={opens ? (e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle()) : undefined}
-                  tabIndex={opens ? 0 : undefined}
-                  aria-expanded={opens ? isOpen : undefined}
-                  title={opens && !isOpen ? "Show the whole row" : undefined}
-                >
-                  {cols.map((c) => (
-                    <Cell key={c.key} col={c} row={r} open={isOpen} />
-                  ))}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                    }
+                    tabIndex={clickable || opens ? 0 : undefined}
+                    aria-expanded={opens ? isOpen : undefined}
+                    title={opens && !isOpen ? "Show the whole row" : undefined}
+                  >
+                    {cols.map((c) => (
+                      <Cell key={c.key} col={c} row={r} open={isOpen} />
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
       {!shown.length ? <div className="py-4 text-center text-xs text-muted-foreground">{query ? "No rows match" : "No rows"}</div> : null}
       {pages > 1 ? (
         <div className="mt-2 flex items-center justify-end gap-1 text-xs text-muted-foreground">
@@ -284,7 +307,13 @@ function StackedRows({ cols, rows, onRowClick }: { cols: Column[]; rows: Record<
   return (
     <ul className="divide-y divide-border/60">
       {rows.map((r, k) => (
-        <li key={k} className={cn("py-2.5 first:pt-0.5", onRowClick && "cursor-pointer")} onClick={onRowClick ? () => onRowClick(r) : undefined}>
+        <li
+          key={k}
+          className={cn("py-2.5 first:pt-0.5", onRowClick && "cursor-pointer outline-none focus-visible:bg-state-hover")}
+          onClick={onRowClick ? () => onRowClick(r) : undefined}
+          onKeyDown={onRowClick ? (e) => e.target === e.currentTarget && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onRowClick(r)) : undefined}
+          tabIndex={onRowClick ? 0 : undefined}
+        >
           <div className="flex gap-2 text-[13px] leading-snug" style={{ overflowWrap: "anywhere" }}>
             {index ? <StackedValue col={index} row={r} className="shrink-0 tabular-nums text-muted-foreground" /> : null}
             <StackedValue col={lead} row={r} className="min-w-0" />
@@ -500,13 +529,15 @@ export function HeatmapView({ props }: ViewProps) {
   // The pinned row names are painted in the real surface behind the card (a picker's panel, a
   // card, a muted box), so cells scrolling under them never show through.
   const scroller = useRef<HTMLDivElement>(null);
+  const pending = isPendingValue(props.data);
+  const grid = useMemo(() => heatGrid(pending ? [] : props.data, props.rows, props.columns), [pending, props.data, props.rows, props.columns]);
+  // Read once the scroller mounts and again when the theme changes, not on every render (it forces a layout).
+  const drawn = !pending && grid.rows.length > 0 && grid.columns.length > 0;
   useLayoutEffect(() => {
     const el = scroller.current;
     const bg = el && surfaceBehind(el);
     if (el && bg) el.style.setProperty("--iris-surface", bg);
-  });
-  const pending = isPendingValue(props.data);
-  const grid = useMemo(() => heatGrid(pending ? [] : props.data, props.rows, props.columns), [pending, props.data, props.rows, props.columns]);
+  }, [drawn, env.palette]);
   if (pending) return <Shimmer className="h-32 w-full" />;
   if (!grid.rows.length || !grid.columns.length) return <div className="text-xs text-muted-foreground">Heatmap has no cells</div>;
   const domain = Array.isArray(props.domain) ? props.domain.map(num) : [];

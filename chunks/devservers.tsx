@@ -4,7 +4,7 @@
 
 import { useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { Chip, Glyph, Shimmer, cn, str, useEnv } from "@iris/ui";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { type Proc, type ProcStatus, normalizeProcesses, uptime } from "../core/devservers";
 import { isPendingValue } from "../core/evaluate";
 import type { ViewProps } from "../ui/render";
@@ -42,10 +42,15 @@ export function DevServersView({ props }: ViewProps) {
   const file = str(props.file);
   const inline = props.processes;
   const sample = !env.threadId && inline === undefined;
-  const now = useNow(1000);
+  const box = useRef<HTMLDivElement | null>(null);
+  const [ticking, setTicking] = useState(true);
+  // The clock rests while the card is hidden or scrolled away, and while nothing shows a time that moves.
+  const now = useNow(1000, ticking, box);
   const state = sample || inline !== undefined || !file ? null : readFile(env, file, { live: true });
   const source: unknown = sample ? SAMPLE(sampleEpoch(now)) : inline !== undefined ? inline : state?.status === "ok" ? state.value : undefined;
   const parsed = useMemo(() => (source === undefined || isPendingValue(source) ? null : normalizeProcesses(source)), [source]);
+  const moving = Boolean(file && !sample) || (parsed?.items.some((p) => p.started != null && (p.status === "running" || p.status === "starting")) ?? false);
+  if (moving !== ticking) setTicking(moving);
 
   // When did the list last change? Drives "updated 4 s ago".
   const last = useRef<{ key: string | null; at: number }>({ key: null, at: Date.now() });
@@ -55,9 +60,14 @@ export function DevServersView({ props }: ViewProps) {
   const tone = (s: ProcStatus) => (s === "running" ? palette.tone.good : s === "starting" ? palette.tone.warn : s === "crashed" ? palette.tone.bad : palette.tone.neutral);
   const title = str(props.title);
 
-  if (!file && inline === undefined) return <Problems list={["needs a file, or processes"]} what="<DevServers>" />;
-  if (state?.status === "error") return <Problems list={[state.error]} what="<DevServers>" />;
-  if (isPendingValue(inline) || state?.status === "loading") return <Shimmer className="h-28" />;
+  // Early answers draw inside the same box, so the clock's on-screen check always has an element to watch.
+  const early = !file && inline === undefined ? <Problems list={["needs a file, or processes"]} what="<DevServers>" /> : state?.status === "error" ? <Problems list={[state.error]} what="<DevServers>" /> : isPendingValue(inline) || state?.status === "loading" ? <Shimmer className="h-28" /> : null;
+  if (early)
+    return (
+      <div ref={box} className="min-w-0">
+        {early}
+      </div>
+    );
 
   const items = [...(parsed?.items ?? [])].sort((a, b) => ORDER[a.status] - ORDER[b.status]);
   const counts = (Object.keys(LABEL) as ProcStatus[]).map((s) => [s, items.filter((p) => p.status === s).length] as const).filter(([, n]) => n);
@@ -71,7 +81,7 @@ export function DevServersView({ props }: ViewProps) {
   };
 
   return (
-    <div className="@container flex min-w-0 flex-col gap-2.5">
+    <div ref={box} className="@container flex min-w-0 flex-col gap-2.5">
       <Problems list={parsed?.problems ?? []} what="<DevServers>" />
       <Header
         title={title}

@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { formatRatio, grade, normalizeBackgrounds, normalizeSwatches, parseColor, toHex } from "../../core/design";
 import { toText } from "../../core/evaluate";
 import { useEnv } from "../env";
 import type { ViewProps } from "../render";
-import { Chip, Glyph, cn, fmt, num, str, useTone } from "./kit";
+import { Chip, Glyph, cn, fmt, num, str, useRovingGroup, useTone } from "./kit";
 
 export function useBound(props: Record<string, unknown>): [unknown, (v: unknown) => void, string | undefined] {
   const env = useEnv();
@@ -47,13 +47,14 @@ export function options(raw: unknown): Opt[] {
 
 export const same = (a: unknown, b: unknown) => a === b || toText(a) === toText(b);
 
-function Field({ label, htmlFor, children, right }: { label?: string; htmlFor?: string; children: React.ReactNode; right?: React.ReactNode }) {
+/** labelId names the label, for a group of controls (a radiogroup, a stepper) that takes its name from it with aria-labelledby. */
+function Field({ label, htmlFor, labelId, children, right }: { label?: string; htmlFor?: string; labelId?: string; children: React.ReactNode; right?: React.ReactNode }) {
   return (
     <div className="min-w-0">
       {label || right ? (
         <div className="mb-1.5 flex items-baseline justify-between gap-3">
           {label ? (
-            <label htmlFor={htmlFor} className="text-[12.5px] text-muted-foreground">
+            <label id={labelId} htmlFor={htmlFor} className="text-[12.5px] text-muted-foreground">
               {label}
             </label>
           ) : (
@@ -83,6 +84,7 @@ export function SliderView({ props }: ViewProps) {
 }
 
 export function StepperView({ props }: ViewProps) {
+  const labelId = useId();
   const [value, set] = useBound(props);
   const step = num(props.step) ?? 1;
   const min = num(props.min);
@@ -90,8 +92,8 @@ export function StepperView({ props }: ViewProps) {
   const v = num(value) ?? 0;
   const clamp = (x: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, x));
   return (
-    <Field label={str(props.label)}>
-      <div className="inline-flex h-8 items-center rounded-full ring-1 ring-border">
+    <Field label={str(props.label)} labelId={labelId}>
+      <div role="group" aria-labelledby={str(props.label) ? labelId : undefined} className="inline-flex h-8 items-center rounded-full ring-1 ring-border">
         <button type="button" className="iris-hit grid size-8 place-items-center rounded-l-full hover:bg-state-hover disabled:opacity-40" disabled={min != null && v <= min} onClick={() => set(clamp(v - step))} aria-label="Decrease">
           <Glyph name="minus" size={14} />
         </button>
@@ -124,15 +126,17 @@ export function ToggleView({ props }: ViewProps) {
 }
 
 export function SegmentedView({ props }: ViewProps) {
+  const labelId = useId();
   const [value, set] = useBound(props);
   const opts = options(props.options);
+  const roving = useRovingGroup({ count: opts.length, active: opts.findIndex((o) => same(o.value, value)), onMove: (k) => set(opts[k].value) });
   return (
-    <Field label={str(props.label)}>
-      <div role="radiogroup" className="iris-scroll-x inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted/70 p-0.5">
-        {opts.map((o) => {
+    <Field label={str(props.label)} labelId={labelId}>
+      <div role="radiogroup" aria-labelledby={str(props.label) ? labelId : undefined} {...roving.group} className="iris-scroll-x inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted/70 p-0.5">
+        {opts.map((o, k) => {
           const active = same(o.value, value);
           return (
-            <button key={o.label} type="button" role="radio" aria-checked={active} onClick={() => set(o.value)} className={cn("iris-hit inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors", active ? "bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}>
+            <button key={o.label} type="button" role="radio" aria-checked={active} {...roving.item(k)} onClick={() => set(o.value)} className={cn("iris-hit inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors", active ? "bg-card font-medium text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}>
               {o.icon ? <Glyph name={o.icon} size={13} /> : null}
               {o.label}
             </button>
@@ -181,6 +185,8 @@ function OptionList({ props, multi }: { props: Record<string, unknown>; multi: b
   // Six or more short, plain options sit in two columns when the card has room; options that carry a
   // detail line or badges read better one per row.
   const twoUp = opts.length >= 6 && !opts.some((o) => o.detail || o.badges || o.label.length > 32);
+  // A single pick is a radiogroup: one Tab stop, arrows move and pick. Checkboxes keep a Tab stop each.
+  const roving = useRovingGroup({ count: opts.length, active: multi ? null : opts.findIndex((o) => picked(o)), orientation: twoUp ? "both" : "vertical", onMove: (k) => set(opts[k].value) });
   return (
     // The header is a plain row (a <legend> can't share a line with the tally), so the options' group takes its name from the label.
     <fieldset className="min-w-0">
@@ -199,11 +205,11 @@ function OptionList({ props, multi }: { props: Record<string, unknown>; multi: b
           ) : null}
         </div>
       ) : null}
-      <div className={cn("grid gap-1.5", twoUp && "@lg/iris:grid-cols-2")} role={multi ? "group" : "radiogroup"} aria-label={str(props.label)}>
+      <div className={cn("grid gap-1.5", twoUp && "@lg/iris:grid-cols-2")} role={multi ? "group" : "radiogroup"} aria-label={str(props.label)} {...(multi ? {} : roving.group)}>
         {opts.map((o, i) => {
           const on = picked(o);
           return (
-            <button key={`${i}:${o.label}`} type="button" role={multi ? "checkbox" : "radio"} aria-checked={on} onClick={() => toggle(o)} className={cn("flex min-w-0 items-start gap-2.5 rounded-xl px-3 py-2 text-left ring-1 transition-shadow", on ? "iris-picked ring-transparent" : "ring-border hover:bg-state-hover")}>
+            <button key={`${i}:${o.label}`} type="button" role={multi ? "checkbox" : "radio"} aria-checked={on} {...(multi ? {} : roving.item(i))} onClick={() => toggle(o)} className={cn("flex min-w-0 items-start gap-2.5 rounded-xl px-3 py-2 text-left ring-1 transition-shadow", on ? "iris-picked ring-transparent" : "ring-border hover:bg-state-hover")}>
               <span className={cn("mt-0.5 grid size-4 shrink-0 place-items-center ring-[1.5px]", multi ? "rounded-[5px]" : "rounded-full", on ? "bg-foreground ring-foreground" : "ring-border")}>
                 {on ? multi ? <Glyph name="check" size={11} className="text-background" /> : <span className="size-1.5 rounded-full bg-background" /> : null}
               </span>
@@ -280,11 +286,13 @@ export function RatingView({ props }: ViewProps) {
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(1, Math.min(10, num(props.max) ?? 5));
   const v = hover ?? num(value) ?? 0;
+  const labelId = useId();
+  const roving = useRovingGroup({ count: max, active: (num(value) ?? 0) - 1, onMove: (k) => set(k + 1) });
   return (
-    <Field label={str(props.label)}>
-      <div className="flex gap-0.5" role="radiogroup" onPointerLeave={() => setHover(null)}>
+    <Field label={str(props.label)} labelId={labelId}>
+      <div className="flex gap-0.5" role="radiogroup" aria-labelledby={str(props.label) ? labelId : undefined} {...roving.group} onPointerLeave={() => setHover(null)}>
         {Array.from({ length: max }, (_, k) => (
-          <button key={k} type="button" role="radio" aria-checked={num(value) === k + 1} aria-label={`${k + 1} of ${max}`} onPointerEnter={() => setHover(k + 1)} onClick={() => set(k + 1)} className="iris-hit p-0.5">
+          <button key={k} type="button" role="radio" aria-checked={num(value) === k + 1} aria-label={`${k + 1} of ${max}`} {...roving.item(k)} onPointerEnter={() => setHover(k + 1)} onClick={() => set(k + 1)} className="iris-hit p-0.5">
             <Glyph name="star" size={20} color={k < v ? env.palette.tone.warn : undefined} className={k < v ? "[&_*]:fill-current" : "text-muted-foreground/50"} />
           </button>
         ))}
@@ -350,13 +358,12 @@ export function ColorInputView({ props }: ViewProps) {
     if (c && toHex(c) !== hex) setDraft(null);
   }, [hex]); // eslint-disable-line react-hooks/exhaustive-deps
   const presetIndex = presets.findIndex((s) => s.hex === hex);
-  const presetRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const pickPreset = (k: number, focus = false) => {
-    const next = (k + presets.length) % presets.length;
+  const pickPreset = (k: number) => {
     setDraft(null);
-    set(presets[next].hex);
-    if (focus) presetRefs.current[next]?.focus();
+    set(presets[k].hex);
   };
+  // Swatches wrap onto rows, so every arrow key moves.
+  const roving = useRovingGroup({ count: presets.length, active: presetIndex, orientation: "both", onMove: pickPreset });
   const invalid = draft != null && draft.trim() !== "" && !readColor(draft, true);
   const bad = useTone("bad");
   return (
@@ -412,13 +419,7 @@ export function ColorInputView({ props }: ViewProps) {
         <div
           role="radiogroup"
           aria-label="Presets"
-          onKeyDown={(e) => {
-            const from = presetIndex >= 0 ? presetIndex : 0;
-            const k = e.key === "ArrowRight" || e.key === "ArrowDown" ? from + 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? from - 1 : null;
-            if (k == null) return;
-            e.preventDefault();
-            pickPreset(k, true);
-          }}
+          {...roving.group}
           className="iris-scroll-x -m-1 mt-1.5 flex gap-1.5 overflow-x-auto p-1"
         >
           {presets.map((s, k) => {
@@ -426,13 +427,10 @@ export function ColorInputView({ props }: ViewProps) {
             return (
               <button
                 key={k}
-                ref={(el) => {
-                  presetRefs.current[k] = el;
-                }}
                 type="button"
                 role="radio"
                 aria-checked={on}
-                tabIndex={on || (presetIndex < 0 && k === 0) ? 0 : -1}
+                {...roving.item(k)}
                 aria-label={s.name === s.hex || /^#/.test(s.name) ? s.hex : `${s.name}, ${s.hex}`}
                 title={s.name}
                 onClick={() => pickPreset(k)}

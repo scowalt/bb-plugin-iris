@@ -1,10 +1,10 @@
 // DocReview (chunk "review"): read a spec or plan, comment on any block, then approve it or ask for changes.
 // The state is {verdict, comments: [{block, quote, note}]}, so the agent knows what to change where.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { type DocComment, type DocReviewState, type DocVerdict, anchorComments, blockQuote, docBlocks, normalizeReview } from "../core/docreview";
 import { isPendingValue } from "../core/evaluate";
-import { Glyph, Prose, Shimmer, cn, str, useBound, useEnv } from "@iris/ui";
+import { Glyph, Prose, Shimmer, cn, str, useBound, useEnv, useRovingGroup } from "@iris/ui";
 import type { ViewProps } from "../ui/render";
 
 export function DocReviewView({ props, text }: ViewProps) {
@@ -116,20 +116,37 @@ export function DocReviewView({ props, text }: ViewProps) {
           ))}
         </div>
       ) : null}
-      <div role="radiogroup" aria-label="Verdict" className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-        <VerdictButton on={review.verdict === "approve"} tone={env.palette.tone.good} icon="check" label="Approve" onClick={() => setVerdict("approve")} />
-        <VerdictButton on={review.verdict === "changes"} tone={env.palette.tone.warn} icon="pencil" label={count ? `Request changes (${count})` : "Request changes"} onClick={() => setVerdict("changes")} />
-      </div>
+      <VerdictGroup verdict={review.verdict} onMove={(v) => write({ ...review, verdict: v })}>
+        {(item) => (
+          <>
+            <VerdictButton on={review.verdict === "approve"} tone={env.palette.tone.good} icon="check" label="Approve" onClick={() => setVerdict("approve")} roving={item(0)} />
+            <VerdictButton on={review.verdict === "changes"} tone={env.palette.tone.warn} icon="pencil" label={count ? `Request changes (${count})` : "Request changes"} onClick={() => setVerdict("changes")} roving={item(1)} />
+          </>
+        )}
+      </VerdictGroup>
     </div>
   );
 }
 
-function VerdictButton({ on, tone, icon, label, onClick }: { on: boolean; tone: string; icon: string; label: string; onClick: () => void }) {
+const VERDICTS = ["approve", "changes"] as const;
+
+/** The verdict as one radio group: one Tab stop, arrow keys move between Approve and Request changes. */
+function VerdictGroup({ verdict, onMove, children }: { verdict: DocVerdict | null | undefined; onMove: (v: DocVerdict) => void; children: (item: (i: number) => Record<string, unknown>) => ReactNode }) {
+  const roving = useRovingGroup({ count: VERDICTS.length, active: verdict ? VERDICTS.indexOf(verdict as (typeof VERDICTS)[number]) : null, onMove: (i) => onMove(VERDICTS[i] as DocVerdict) });
+  return (
+    <div role="radiogroup" aria-label="Verdict" className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3" {...roving.group}>
+      {children((i) => ({ ...roving.item(i) }))}
+    </div>
+  );
+}
+
+function VerdictButton({ on, tone, icon, label, onClick, roving }: { on: boolean; tone: string; icon: string; label: string; onClick: () => void; roving?: Record<string, unknown> }) {
   return (
     <button
       type="button"
       role="radio"
       aria-checked={on}
+      {...roving}
       onClick={onClick}
       className={cn("iris-hit inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors", on ? "font-medium" : "text-muted-foreground ring-1 ring-border hover:bg-state-hover hover:text-foreground")}
       style={on ? { background: `color-mix(in oklab, ${tone} 16%, transparent)`, color: tone, boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${tone} 45%, transparent)` } : undefined}

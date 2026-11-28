@@ -119,7 +119,8 @@ export function KeyValueView({ props }: ViewProps) {
   if (isPendingValue(props.items)) return <Shimmer className="h-16" />;
   const rows = pairs(props.items);
   return (
-    <dl className={cn("grid min-w-0 gap-x-6", cols === 1 && "max-w-[32rem]")} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+    // Columns give way in a narrow card: one under 28rem, at most two under 32rem, so a pair never squeezes its value to an ellipsis.
+    <dl className={cn("grid min-w-0 grid-cols-1 gap-x-6", cols === 1 && "max-w-[32rem]", cols >= 2 && "@md/iris:grid-cols-2", cols === 3 && "@lg/iris:grid-cols-3")}>
       {rows.map((r, k) => (
         <KVRow key={k} {...r} />
       ))}

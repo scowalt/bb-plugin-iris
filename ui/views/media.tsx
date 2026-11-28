@@ -32,7 +32,7 @@ import { useEnv } from "../env";
 import { type ImageState, useLoadedImage, useLoadedImages, imageError } from "../files";
 import type { ViewProps } from "../render";
 import { loadTile, useGeocode, usePhoto, useWebLookups, type GeoState } from "../web";
-import { Glyph, Shimmer, cn, num, str, useTone } from "./kit";
+import { Glyph, Shimmer, cn, inkFor, num, str, useTone } from "./kit";
 
 // ---------- shared pieces ----------
 
@@ -63,7 +63,7 @@ export function NumberPin({ n, color, selected, size = 24, className }: { n: num
     <span
       aria-hidden
       className={cn("grid shrink-0 place-items-center rounded-full font-semibold tabular-nums leading-none shadow-[0_1px_3px_rgb(0_0_0/0.35)] transition-transform", selected && "scale-[1.18]", className)}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.5), background: color, color: "var(--background)", boxShadow: `0 0 0 2px var(--card), 0 1px 4px rgb(0 0 0 / 0.35)` }}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.5), background: color, color: inkFor(color), boxShadow: `0 0 0 2px var(--card), 0 1px 4px rgb(0 0 0 / 0.35)` }}
     >
       {n}
     </span>

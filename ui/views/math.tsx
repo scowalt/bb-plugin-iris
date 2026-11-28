@@ -142,12 +142,23 @@ const SPOTS = [
 ] as const;
 type Spot = (typeof SPOTS)[number];
 
+/** A key for inline data, which is a new object on every render. */
+function signatureOf(v: unknown): string {
+  try {
+    return JSON.stringify(v) ?? "";
+  } catch {
+    return String(v);
+  }
+}
+
 export function FunctionPlotView({ props }: ViewProps) {
   const env = useEnv();
   const { palette } = env;
   const clip = useId().replace(/[^a-zA-Z0-9]/g, "");
   const [ref, width] = useWidth();
   const [hoverX, setHoverX] = useState<number | null>(null);
+  // True while the readout follows the keyboard, so only those moves are read aloud.
+  const [keyed, setKeyed] = useState(false);
   const height = Math.max(160, Math.min(640, num(props.height) ?? 280));
   const [x0, x1] = pair(props.domain) ?? [-10, 10];
 
@@ -208,10 +219,12 @@ export function FunctionPlotView({ props }: ViewProps) {
 
   const sx = (x: number) => L + ((x - x0) / (x1 - x0)) * plotW;
   const sy = (y: number) => T + plotH - ((y - y0) / (y1 - y0)) * plotH;
-  const xt = niceTicks(x0, x1, Math.max(3, Math.min(10, Math.floor(plotW / 70))));
-  const yt = niceTicks(y0, y1, Math.max(3, Math.min(8, Math.floor(plotH / 44))));
+  const xt = useMemo(() => niceTicks(x0, x1, Math.max(3, Math.min(10, Math.floor(plotW / 70)))), [x0, x1, plotW]);
+  const yt = useMemo(() => niceTicks(y0, y1, Math.max(3, Math.min(8, Math.floor(plotH / 44)))), [y0, y1, plotH]);
 
-  const paths = sampled.map((s) => {
+  // The curves' paths follow the samples and the plot's size; moving the pointer reuses them.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const paths = useMemo(() => sampled.map((s) => {
     let d = "";
     let pen = false;
     const span = y1 - y0;
@@ -230,7 +243,7 @@ export function FunctionPlotView({ props }: ViewProps) {
       pen = true;
     }
     return d;
-  });
+  }), [sampled, x0, x1, y0, y1, samples, plotW, plotH]);
 
   const valueAt = (c: Curve, x: number): number | null => {
     if (!isFnValue(c.fn)) return null;
@@ -243,7 +256,10 @@ export function FunctionPlotView({ props }: ViewProps) {
     }
   };
 
-  const points = (Array.isArray(props.points) ? props.points : []).flatMap((p) => {
+  // Marked points read the first curve through the interpreter: once per data change, not per pointer move.
+  const pointsKey = signatureOf(props.points);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const points = useMemo(() => (Array.isArray(props.points) ? props.points : []).flatMap((p) => {
     if (!p || typeof p !== "object") return [];
     const o = p as Record<string, unknown>;
     const x = num(o.x);
@@ -252,7 +268,7 @@ export function FunctionPlotView({ props }: ViewProps) {
     if (y == null) return [];
     const tone = toneColor(palette, o.tone) ?? "var(--foreground)";
     return [{ x, y, label: str(o.label), color: tone }];
-  });
+  }), [pointsKey, sampled, palette]);
 
   // A point's label takes the spot around it that no curve crosses and that stays in the plot.
   // Computed once per data change, not on every hover move, and only when a point has a label.
@@ -307,8 +323,24 @@ export function FunctionPlotView({ props }: ViewProps) {
     if (px < L || px > L + plotW) return setHoverX(null);
     setHoverX(x0 + ((px - L) / plotW) * (x1 - x0));
   };
+  // The arrow keys walk x across the domain in 50 steps (Shift for 10 at a time); Home and End jump to its ends.
+  const onKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    const step = ((x1 - x0) / 50) * (e.shiftKey ? 10 : 1);
+    const at = hoverX ?? null;
+    let next: number | null = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowUp") next = at == null ? x0 : Math.min(x1, at + step);
+    else if (e.key === "ArrowLeft" || e.key === "ArrowDown") next = at == null ? x1 : Math.max(x0, at - step);
+    else if (e.key === "Home") next = x0;
+    else if (e.key === "End") next = x1;
+    else if (e.key === "Escape" && at != null) next = null;
+    else return;
+    e.preventDefault();
+    setKeyed(next != null);
+    setHoverX(next);
+  };
   const hover = hoverX != null ? curves.map((c) => ({ c, y: valueAt(c, hoverX) })) : null;
   const tipLeft = hoverX != null && sx(hoverX) > L + plotW * 0.62;
+  const live = keyed && hover && hoverX != null ? `x = ${tick(hoverX)}: ${hover.map(({ c, y }) => `${c.label} = ${y == null ? "undefined" : tick(y)}`).join(", ")}` : "";
 
   if (isPendingValue(props.fns)) return <Shimmer className="h-[280px]" />;
   return (
@@ -326,7 +358,7 @@ export function FunctionPlotView({ props }: ViewProps) {
         </div>
       ) : null}
       <div ref={ref} className="relative min-w-0">
-        <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} className="block touch-pan-y select-none" role="img" aria-label={`Plot of ${curves.map((c) => c.label).join(", ")} for x from ${tick(x0)} to ${tick(x1)}`} onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHoverX(null)}>
+        <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} className="block touch-pan-y select-none rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--iris-accent)]" role="img" tabIndex={0} aria-label={`Plot of ${curves.map((c) => c.label).join(", ")} for x from ${tick(x0)} to ${tick(x1)}. Use the arrow keys to read values.`} onPointerMove={(e) => (setKeyed(false), onMove(e))} onPointerDown={(e) => (setKeyed(false), onMove(e))} onPointerLeave={() => !keyed && setHoverX(null)} onKeyDown={onKeyDown} onBlur={() => keyed && (setKeyed(false), setHoverX(null))}>
           <defs>
             <clipPath id={`${clip}-c`}>
               <rect x={L} y={T} width={plotW} height={plotH} />
@@ -398,6 +430,9 @@ export function FunctionPlotView({ props }: ViewProps) {
           </div>
         ) : null}
       </div>
+      <span className="sr-only" aria-live="polite">
+        {live}
+      </span>
       {errors.length ? <div className="mt-1 text-xs text-destructive">{errors.join("; ")}</div> : null}
       <Params params={props.params} />
     </div>

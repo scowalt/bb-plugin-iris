@@ -3,13 +3,13 @@
 // pivot, stats) happens in core/grid.ts over row indexes.
 
 import { toneColor } from "../palette";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { isElementValue, isFnValue, isPendingValue, toText } from "../../core/evaluate";
 import { AGGS, type Agg, type GridColumn, type GridData, type PivotSpec, columnStats, groupRows, normalizeGrid, pivot, pivotToCsv, query, rowsToCsv, searchIndex, suggestGroupKey, toCsv } from "../../core/grid";
 import { useEnv } from "../env";
 import type { ViewProps } from "../render";
 import { renderElementValue } from "../render";
-import { Glyph, Shimmer, cn, fmt, num, str } from "./kit";
+import { Glyph, Shimmer, cn, fmt, num, str, useRovingGroup } from "./kit";
 
 type Mode = "rows" | "groups" | "pivot" | "stats";
 const MODES: { id: Mode; label: string; icon: string }[] = [
@@ -54,6 +54,10 @@ export function DataGridView({ props }: ViewProps) {
   const table = useMemo(() => (mode === "pivot" && pivotSpec ? pivot(data, ids, pivotSpec) : null), [mode, pivotSpec?.rows, pivotSpec?.columns, pivotSpec?.value, pivotSpec?.agg, data, ids]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = search.trim() !== "" || Object.values(filters).some((f) => f.trim() !== "");
+  const modeAt = MODES.findIndex((m) => m.id === mode);
+  const tabs = useRovingGroup({ count: MODES.length, active: modeAt, onMove: (i) => setMode(MODES[i].id) });
+  const tabId = (i: number) => `${tabs.id}-tab-${i}`;
+  const panelId = `${tabs.id}-panel`;
   if (pending) return <Shimmer className="h-48" />;
 
   const copy = () => {
@@ -76,13 +80,16 @@ export function DataGridView({ props }: ViewProps) {
             </button>
           ) : null}
         </label>
-        <div className="iris-scroll-x flex max-w-full shrink-0 overflow-x-auto rounded-full bg-muted/70 p-0.5 text-[12px]" role="tablist" aria-label="View">
-          {MODES.map((m) => (
+        <div className="iris-scroll-x flex max-w-full shrink-0 overflow-x-auto rounded-full bg-muted/70 p-0.5 text-[12px]" role="tablist" aria-label="View" {...tabs.group}>
+          {MODES.map((m, i) => (
             <button
               key={m.id}
               type="button"
               role="tab"
+              id={tabId(i)}
+              aria-controls={panelId}
               aria-selected={mode === m.id}
+              {...tabs.item(i)}
               onClick={() => setMode(m.id)}
               title={m.label}
               aria-label={m.label}
@@ -125,13 +132,15 @@ export function DataGridView({ props }: ViewProps) {
         ) : null}
       </div>
 
-      {mode === "stats" ? (
-        <StatsTable data={data} ids={ids} />
-      ) : mode === "pivot" ? (
-        table && pivotSpec ? <PivotTable table={table} rowLabel={labelOf(data, pivotSpec.rows)} colLabel={pivotSpec.columns ? labelOf(data, pivotSpec.columns) : null} format={data.cols.find((c) => c.key === pivotSpec.value)?.format} agg={pivotSpec.value ? (pivotSpec.agg ?? "sum") : "count"} /> : <Empty text="No columns to pivot" />
-      ) : (
-        <Body props={props} data={data} ids={ids} queryKey={signature([search, filters, sort, mode, group])} groups={groups} groupKey={group} collapsed={collapsed} setCollapsed={setCollapsed} sort={sort} setSort={setSort} filters={filters} setFilters={setFilters} />
-      )}
+      <div id={panelId} role="tabpanel" aria-labelledby={tabId(modeAt)} className="min-w-0">
+        {mode === "stats" ? (
+          <StatsTable data={data} ids={ids} />
+        ) : mode === "pivot" ? (
+          table && pivotSpec ? <PivotTable table={table} rowLabel={labelOf(data, pivotSpec.rows)} colLabel={pivotSpec.columns ? labelOf(data, pivotSpec.columns) : null} format={data.cols.find((c) => c.key === pivotSpec.value)?.format} agg={pivotSpec.value ? (pivotSpec.agg ?? "sum") : "count"} /> : <Empty text="No columns to pivot" />
+        ) : (
+          <Body props={props} data={data} ids={ids} queryKey={signature([search, filters, sort, mode, group])} groups={groups} groupKey={group} collapsed={collapsed} setCollapsed={setCollapsed} sort={sort} setSort={setSort} filters={filters} setFilters={setFilters} />
+        )}
+      </div>
     </div>
   );
 }
@@ -264,6 +273,10 @@ function Body(p: {
   const selectedKey = selected != null && typeof selected === "object" ? signature(selected) : null;
   const clickable = props.onRowClick != null || (bind != null && env.runtime.hasState(bind));
   const [active, setActive] = useState<number | null>(null);
+  // Rows carry ids so the grid can name the active one (aria-activedescendant) while focus stays on the grid.
+  const uid = useId();
+  const rowId = (k: number) => `${uid}-row-${k}`;
+  const activeId = active != null && active >= first && active < last && items[active] ? rowId(active) : undefined;
   // The row shown in full below, by its id in data.rows, so sorting or filtering never swaps in another row.
   const [detailId, setDetailId] = useState<number | null>(null);
   const activate = (id: number) => {
@@ -324,14 +337,15 @@ function Body(p: {
       onKeyDown={onKey}
       tabIndex={0}
       role="grid"
-      aria-rowcount={items.length + 1}
+      aria-activedescendant={activeId}
+      aria-rowcount={items.length + 2}
       aria-colcount={data.cols.length}
       className="iris-scroll-x relative min-w-0 overflow-auto rounded-[10px] text-[13px] tabular-nums ring-1 ring-border outline-none focus-visible:ring-foreground/40"
       style={{ height }}
     >
       <div style={{ width: `max(100%, ${total}px)` }}>
         <div ref={header} className="sticky top-0 z-[1] bg-card" role="rowgroup">
-          <div className="grid border-b border-border" style={gridStyle} role="row">
+          <div className="grid border-b border-border" style={gridStyle} role="row" aria-rowindex={1}>
             {data.cols.map((c) => (
               <div key={c.key} role="columnheader" aria-sort={p.sort?.key === c.key ? (p.sort.dir === 1 ? "ascending" : "descending") : "none"} className={cn("flex min-w-0 items-center px-2.5 pt-1.5 pb-1", c.align === "right" ? "justify-end" : c.align === "center" ? "justify-center" : "")}>
                 <button type="button" onClick={() => toggleSort(c.key)} className={cn("inline-flex min-w-0 items-center gap-1 text-xs font-medium hover:text-foreground", p.sort?.key === c.key ? "text-foreground" : "text-muted-foreground")} title={`Sort by ${c.label}`}>
@@ -341,7 +355,7 @@ function Body(p: {
               </div>
             ))}
           </div>
-          <div className="grid border-b border-border bg-muted/25" style={gridStyle} role="row">
+          <div className="grid border-b border-border bg-muted/25" style={gridStyle} role="row" aria-rowindex={2}>
             {data.cols.map((c) => (
               <div key={c.key} className="min-w-0 px-1.5 py-1" role="gridcell">
                 <input
@@ -364,7 +378,7 @@ function Body(p: {
                 const g = groups[it.g];
                 const open = !collapsed.has(g.label);
                 return (
-                  <div key={`g${g.label}`} role="row" aria-expanded={open} style={style} className={cn("grid cursor-pointer border-b border-border bg-muted/45 font-medium hover:bg-muted/70", active === k && "ring-1 ring-inset ring-foreground/30")} onClick={() => (setActive(k), toggleGroup(g.label))}>
+                  <div key={`g${g.label}`} id={rowId(k)} role="row" aria-rowindex={k + 3} aria-expanded={open} style={style} className={cn("grid cursor-pointer border-b border-border bg-muted/45 font-medium hover:bg-muted/70", active === k && "ring-1 ring-inset ring-foreground/30")} onClick={() => (setActive(k), toggleGroup(g.label))}>
                     {data.cols.map((c, ci) =>
                       ci === 0 ? (
                         <div key={c.key} role="gridcell" className="flex min-w-0 items-center gap-1.5 overflow-visible whitespace-nowrap px-2.5">
@@ -387,7 +401,9 @@ function Body(p: {
               return (
                 <div
                   key={it.id}
+                  id={rowId(k)}
                   role="row"
+                  aria-rowindex={k + 3}
                   aria-selected={isSel || undefined}
                   style={style}
                   onClick={() => (setActive(k), setDetailId(it.id), clickable && activate(it.id))}

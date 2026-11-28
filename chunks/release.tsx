@@ -218,7 +218,7 @@ function ItemList({ items }: { items: ReleaseItem[] }) {
         const tone = i.status?.tone ?? "neutral";
         const body = (
           <>
-            <Glyph name={MARK[tone]} size={15} color={palette.tone[tone]} className={cn("mt-px", i.status?.running && tone === "info" && "animate-spin [animation-duration:2.4s] motion-reduce:animate-none")} />
+            <Glyph name={MARK[tone]} size={15} color={palette.tone[tone]} className={cn("mt-px", i.status?.running && tone === "info" && "iris-spin-slow")} />
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px]">{i.name}</div>
               {i.detail ? <div className="break-words text-[11.5px] leading-snug text-muted-foreground">{i.detail}</div> : null}

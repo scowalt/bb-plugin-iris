@@ -437,7 +437,7 @@ function FileRow({ file, patch, target, sample, startOpen }: { file: ChangedFile
         {file.binary ? <span className="text-xs text-muted-foreground">binary</span> : <Counts additions={file.additions} deletions={file.deletions} />}
         <Ratio additions={file.additions} deletions={file.deletions} />
         {file.kind !== "deleted" ? (
-          <button type="button" onClick={openFile} className="rounded p-0.5 text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100" aria-label={`Open ${file.path}`}>
+          <button type="button" onClick={openFile} className="iris-hit rounded p-0.5 text-muted-foreground opacity-0 hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100" aria-label={`Open ${file.path}`}>
             <Glyph name="external-link" size={13} />
           </button>
         ) : null}

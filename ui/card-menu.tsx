@@ -107,7 +107,7 @@ export function CardMenu({ items, label = "Card actions", busy = false, badge }:
           open ? "bg-state-active text-foreground opacity-100" : "opacity-60 group-hover/iris:opacity-100",
         )}
       >
-        <Glyph name={busy ? "loader-circle" : "ellipsis"} size={16} className={busy ? "animate-spin" : undefined} />
+        <Glyph name={busy ? "loader-circle" : "ellipsis"} size={16} className={busy ? "iris-spin" : undefined} />
       </button>
       {open
         ? createPortal(

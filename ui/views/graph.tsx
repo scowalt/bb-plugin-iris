@@ -10,7 +10,7 @@ import { signature } from "./grid";
 import { useEnv } from "../env";
 import type { ViewProps } from "../render";
 import { Prose } from "./prose";
-import { Glyph, Shimmer, cn, num, str } from "./kit";
+import { Glyph, Shimmer, cn, num, str, useRovingGroup } from "./kit";
 
 type GraphChunk = typeof import("../../chunks/graph");
 
@@ -126,6 +126,8 @@ export function GraphView({ props }: ViewProps) {
     };
   }, []);
   const [layoutKind, setLayoutKind] = useState<"layered" | "force">(str(props.layout) === "force" ? "force" : "layered");
+  const LAYOUTS = ["layered", "force"] as const;
+  const layoutTabs = useRovingGroup({ count: LAYOUTS.length, active: LAYOUTS.indexOf(layoutKind), onMove: (k) => setLayoutKind(LAYOUTS[k]) });
   const box = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(640);
   useEffect(() => {
@@ -285,6 +287,7 @@ export function GraphView({ props }: ViewProps) {
         ) : (
           <svg
             ref={svg}
+            id={`${uid}-canvas`}
             width={width}
             height={height}
             className="block cursor-grab touch-none select-none active:cursor-grabbing"
@@ -377,9 +380,9 @@ export function GraphView({ props }: ViewProps) {
           </svg>
         )}
         <div className="absolute right-1.5 bottom-1.5 flex items-center gap-0.5 rounded-lg bg-card/90 p-0.5 shadow-[0_0_0_1px_var(--border)] backdrop-blur-sm">
-          <div className="mr-0.5 flex rounded-md bg-muted/70 p-0.5 text-[11.5px]" role="tablist" aria-label="Layout">
-            {(["layered", "force"] as const).map((k) => (
-              <button key={k} type="button" role="tab" aria-selected={layoutKind === k} onClick={() => setLayoutKind(k)} className={cn("rounded px-2 py-0.5 capitalize", layoutKind === k ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}>
+          <div className="mr-0.5 flex rounded-md bg-muted/70 p-0.5 text-[11.5px]" role="tablist" aria-label="Layout" {...layoutTabs.group}>
+            {LAYOUTS.map((k, i) => (
+              <button key={k} type="button" role="tab" aria-selected={layoutKind === k} aria-controls={`${uid}-canvas`} {...layoutTabs.item(i)} onClick={() => setLayoutKind(k)} className={cn("rounded px-2 py-0.5 capitalize", layoutKind === k ? "bg-card text-foreground shadow-[0_0_0_1px_var(--border)]" : "text-muted-foreground hover:text-foreground")}>
                 {k}
               </button>
             ))}

@@ -402,7 +402,7 @@ export function VideoPlayerView({ props }: ViewProps) {
           <button type="button" className={ICON_BTN} onClick={() => playToggle(el)} aria-label={paused ? "Play" : "Pause"} disabled={!el}>
             <Glyph name={paused ? "play" : "pause"} size={16} />
           </button>
-          {/* Frame steps and mute are desk tools; on a phone the time keeps their room. */}
+          {/* Frame steps are desk tools; on a phone the time keeps their room. Mute stays: a phone needs it most. */}
           <button type="button" className={cn(ICON_BTN, "@max-lg/iris:hidden")} onClick={() => step(-1)} aria-label="Previous frame (comma)" title="Previous frame (,)" disabled={!el}>
             <Glyph name="step-back" size={15} />
           </button>
@@ -419,7 +419,7 @@ export function VideoPlayerView({ props }: ViewProps) {
             <span className="hidden @lg/iris:inline">Comment</span>
           </button>
           <SpeedSelect value={rate} onChange={setRate} />
-          <button type="button" className={cn(ICON_BTN, "@max-lg/iris:hidden")} onClick={() => setMuted((m) => !m)} aria-label={muted ? "Unmute" : "Mute"} disabled={!el}>
+          <button type="button" className={ICON_BTN} onClick={() => setMuted((m) => !m)} aria-label={muted ? "Unmute" : "Mute"} disabled={!el}>
             <Glyph name={muted ? "volume-x" : "volume-2"} size={15} />
           </button>
           <button type="button" className={ICON_BTN} onClick={fullscreen} aria-label="Full screen" disabled={!el}>
