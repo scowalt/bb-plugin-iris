@@ -4,12 +4,11 @@
 // thread exists, each plays a short sample, marked as such.
 
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { IrisError, isPendingValue } from "../../core/evaluate";
-import { type ProgressTask, type TailValue, etaSeconds, formatEta, isTailValue, logLines, rate, readProgress } from "../../core/live";
-import { useEnv } from "../env";
-import type { ViewProps } from "../render";
-import { ERROR_LINE, WARN_LINE, normalizeEscapes, parseAnsi } from "./code";
-import { Glyph, Shimmer, cn, fmt, num, str, useNow, usePausableInterval } from "./kit";
+import { Glyph, Shimmer, cn, fmt, num, str, useEnv, useNow, usePausableInterval } from "@iris/ui";
+import { ERROR_LINE, WARN_LINE, normalizeEscapes, parseAnsi } from "../core/ansi";
+import { IrisError, isPendingValue } from "../core/evaluate";
+import { type ProgressTask, type TailValue, etaSeconds, formatEta, isTailValue, logLines, rate, readProgress, taskOutcome } from "../core/live";
+import type { ViewProps } from "../ui/render";
 
 type FileState<T> = { status: "loading" } | { status: "missing" } | { status: "error"; error: string } | { status: "ok"; value: T };
 
@@ -283,13 +282,6 @@ export function LiveProgressView({ props }: ViewProps) {
 }
 
 /** Where a task stands by its status and counts: still running, finished, or failed. */
-export function taskOutcome(task: ProgressTask): "running" | "complete" | "failed" {
-  const status = task.status?.toLowerCase();
-  if (status === "failed" || status === "error") return "failed";
-  const known = task.total > 0;
-  return status === "done" || status === "complete" || status === "passed" || (known && task.done >= task.total) ? "complete" : "running";
-}
-
 function TaskBar({ task, big, label, unit, samples, quietFor, stallAfter, now, sample }: { task: ProgressTask; big: boolean; label?: string; unit?: string; samples: { at: number; done: number }[]; quietFor: number; stallAfter: number; now: number; sample: boolean }) {
   const { palette } = useEnv();
   const known = task.total > 0;

@@ -2,14 +2,11 @@
 // are drawn, so 10,000+ rows scroll smoothly; the work (filter, sort, group,
 // pivot, stats) happens in core/grid.ts over row indexes.
 
-import { toneColor } from "../palette";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
-import { isElementValue, isFnValue, isPendingValue, toText } from "../../core/evaluate";
-import { AGGS, type Agg, type GridColumn, type GridData, type PivotSpec, columnStats, groupRows, normalizeGrid, pivot, pivotToCsv, query, rowsToCsv, searchIndex, suggestGroupKey, toCsv } from "../../core/grid";
-import { useEnv } from "../env";
-import type { ViewProps } from "../render";
-import { renderElementValue } from "../render";
-import { Glyph, Shimmer, cn, fmt, num, str, useRovingGroup } from "./kit";
+import { Glyph, Shimmer, cn, fmt, num, renderElementValue, str, toneColor, useEnv, useRovingGroup } from "@iris/ui";
+import { isElementValue, isFnValue, isPendingValue, toText } from "../core/evaluate";
+import { AGGS, type Agg, type GridColumn, type GridData, type PivotSpec, columnStats, groupRows, normalizeGrid, pivot, pivotToCsv, query, rowsToCsv, searchIndex, suggestGroupKey, toCsv } from "../core/grid";
+import type { ViewProps } from "../ui/render";
 
 type Mode = "rows" | "groups" | "pivot" | "stats";
 const MODES: { id: Mode; label: string; icon: string }[] = [

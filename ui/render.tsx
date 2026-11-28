@@ -4,11 +4,10 @@
 
 import { Component, Fragment, type ErrorInfo, type ReactNode } from "react";
 import type { ElementNode, Node } from "../core/ast";
-import { findComponent, type ComponentSpec } from "../core/catalog";
+import { ALL_TAG_NAMES, findComponent, type RuntimeComponent as ComponentSpec } from "../core/catalog/runtime";
 import { type ElementValue, IrisError, type Scope, isActionValue, isElementValue, isFnValue, isPendingValue, toText } from "../core/evaluate";
 import { DECLARATION_TAGS, asIrisError, position } from "../core/program";
 import { collapse, dedent, didYouMean } from "../core/text";
-import { ALL_TAG_NAMES } from "../core/catalog";
 import { useEnv } from "./env";
 import { Prose } from "./views/prose";
 import { VIEWS } from "./views";

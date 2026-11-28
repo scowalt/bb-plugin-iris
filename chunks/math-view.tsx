@@ -1,16 +1,13 @@
 // Math: TeX typeset by KaTeX, loaded on demand. FunctionPlot: y = f(x) curves
 // drawn as SVG, sampled through the interpreter, with sliders for parameters.
 
-import { toneColor } from "../palette";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { isFnValue, isPendingValue, toText } from "../../core/evaluate";
-import { hasDelimiters, splitMath } from "../../core/math";
-import { loadChunk, loadStyle } from "../chunks";
-import { useEnv } from "../env";
-import type { ViewProps } from "../render";
-import { Shimmer, cn, fmt, num, str } from "./kit";
+import { Shimmer, cn, fmt, loadChunk, loadStyle, num, str, toneColor, useEnv } from "@iris/ui";
+import { isFnValue, isPendingValue, toText } from "../core/evaluate";
+import { hasDelimiters, splitMath } from "../core/math";
+import type { ViewProps } from "../ui/render";
 
-type Katex = typeof import("../../chunks/katex");
+type Katex = typeof import("./katex");
 
 let katexReady: Katex | null = null;
 

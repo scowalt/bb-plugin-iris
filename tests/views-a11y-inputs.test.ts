@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { taskOutcome } from "../ui/views/livecards";
+import { taskOutcome } from "../core/live";
 
 // LiveProgress stops its clock once no task is still running.
 describe("taskOutcome", () => {

@@ -5,7 +5,8 @@
 // core/design.ts.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { isPendingValue } from "../../core/evaluate";
+import { Chip, Glyph, Shimmer, cn, num, str, useEnv, useLoadedImage, useRovingGroup, useTone } from "@iris/ui";
+import { isPendingValue } from "../core/evaluate";
 import {
   type Background,
   type Grade,
@@ -25,12 +26,9 @@ import {
   parseColor,
   screenAspect,
   toHex,
-} from "../../core/design";
-import { type Callout, normalizeCallouts } from "../../core/media";
-import { useEnv } from "../env";
-import { useLoadedImage } from "../files";
-import type { ViewProps } from "../render";
-import { Chip, Glyph, Shimmer, cn, num, str, useRovingGroup, useTone } from "./kit";
+} from "../core/design";
+import { type Callout, normalizeCallouts } from "../core/media";
+import type { ViewProps } from "../ui/render";
 import { ImageProblem, NumberPin, useWidth } from "./media";
 
 // ---------- DeviceFrame ----------

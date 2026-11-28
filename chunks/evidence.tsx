@@ -3,7 +3,8 @@
 // core/evidence.ts; these only draw them, in the theme's tone colors.
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { isPendingValue } from "../../core/evaluate";
+import { Chip, Glyph, Shimmer, cn, imageError, num, str, useEnv, useLoadedImages, usePausableInterval, useRovingGroup, useWipeDrag, type ImageState } from "@iris/ui";
+import { isPendingValue } from "../core/evaluate";
 import {
   type AcceptanceCell,
   type AcceptanceStatus,
@@ -21,13 +22,9 @@ import {
   normalizeProvenance,
   showFact,
   stageTone,
-} from "../../core/evidence";
-import { useEnv } from "../env";
-import { type ImageState, useLoadedImages, imageError } from "../files";
-import type { Tone } from "../palette";
-import type { ViewProps } from "../render";
-import { Chip, Glyph, Shimmer, cn, num, str, usePausableInterval, useRovingGroup } from "./kit";
-import { useWipeDrag } from "../wipe";
+} from "../core/evidence";
+import type { Tone } from "../ui/palette";
+import type { ViewProps } from "../ui/render";
 
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T | null>(null);

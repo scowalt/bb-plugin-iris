@@ -119,11 +119,8 @@ export function DiffView({ props, text }: ViewProps) {
 
 // ---------- ANSI logs ----------
 
-export { normalizeEscapes, parseAnsi } from "../../core/ansi";
-import { normalizeEscapes, parseAnsi } from "../../core/ansi";
-
-export const ERROR_LINE = /\b(error|failed|fail|fatal|exception|panic)\b|✗|✘|×/i;
-export const WARN_LINE = /\bwarn(ing)?\b/i;
+export { ERROR_LINE, WARN_LINE, normalizeEscapes, parseAnsi } from "../../core/ansi";
+import { ERROR_LINE, WARN_LINE, normalizeEscapes, parseAnsi } from "../../core/ansi";
 
 export function LogsView({ props, text }: ViewProps) {
   const raw = isPendingValue(props.text) ? null : (str(props.text) ?? text ?? "");

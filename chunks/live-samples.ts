@@ -1,6 +1,6 @@
 // What the live project components show in the gallery, where no thread
 // exists to read: a small, believable branch. Marked "Sample" on screen.
-import type { ChangesData, CommitsData, EnvironmentsData, PullRequestData, ThreadsData } from "../../core/project";
+import type { ChangesData, CommitsData, EnvironmentsData, PullRequestData, ThreadsData } from "../core/project";
 
 const MIN = 60_000;
 

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useRpc } from "@get-bb/plugin-sdk/app";
 import type { GeoHit, Photo, WebFailure } from "../core/web";
 import type { RpcContract } from "../shared/rpc";
-import { LruMap } from "./lru";
+import { LruMap } from "../core/lru";
 
 type Rpc = ReturnType<typeof useRpc<RpcContract>>;
 

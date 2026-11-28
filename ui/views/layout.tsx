@@ -1,6 +1,6 @@
 import { Children, createContext, isValidElement, useContext, useState, type ReactNode } from "react";
 import type { ElementNode } from "../../core/ast";
-import { findComponent } from "../../core/catalog";
+import { findComponent } from "../../core/catalog/runtime";
 import { useEnv } from "../env";
 import type { ViewProps } from "../render";
 import { renderElementValue, renderNodes } from "../render";

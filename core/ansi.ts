@@ -17,6 +17,9 @@ export interface Span extends AnsiStyle {
   text: string;
 }
 
+export const ERROR_LINE = /\b(error|failed|fail|fatal|exception|panic)\b|✗|✘|×/i;
+export const WARN_LINE = /\bwarn(ing)?\b/i;
+
 /** Agents can't type ESC, so "\u001b[", "\x1b[" and "\033[" count too. */
 export function normalizeEscapes(s: string): string {
   return s.replace(/\\u001b\[|\\x1b\[|\\033\[|\\e\[/g, "\u001b[");

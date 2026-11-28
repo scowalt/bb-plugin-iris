@@ -9,7 +9,7 @@ import { isBbSource } from "../core/bb-data";
 import { experimental_copyToClipboard, experimental_saveFile, experimental_useAppPanel, useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import { toast } from "sonner";
 import type { ElementNode } from "../core/ast";
-import { findComponent } from "../core/catalog";
+import { findComponent } from "../core/catalog/runtime";
 import { IrisError } from "../core/evaluate";
 import { CardRuntime, compile, type LoadResult, type Program } from "../core/program";
 import { MAX_LINK_SOURCE, PLAYGROUND_URL, playLink } from "../shared/playground";

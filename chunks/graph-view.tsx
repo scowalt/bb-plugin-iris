@@ -2,17 +2,20 @@
 // from an on-demand chunk, drawn as SVG. Pan by dragging the background, zoom
 // with a pinch or the buttons, drag nodes, click one for its detail.
 
-import { toneColor } from "../palette";
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { isPendingValue, toText } from "../../core/evaluate";
-import { loadChunk } from "../chunks";
-import { signature } from "./grid";
-import { useEnv } from "../env";
-import type { ViewProps } from "../render";
-import { Prose } from "./prose";
-import { Glyph, Shimmer, cn, num, str, useRovingGroup } from "./kit";
+import { Glyph, Prose, Shimmer, cn, loadChunk, num, str, toneColor, useEnv, useRovingGroup } from "@iris/ui";
+import { isFnValue, isPendingValue, toText } from "../core/evaluate";
+import type { ViewProps } from "../ui/render";
 
-type GraphChunk = typeof import("../../chunks/graph");
+type GraphChunk = typeof import("./graph");
+
+function signature(v: unknown): string {
+  try {
+    return JSON.stringify(v, (_, x) => (isFnValue(x) ? `fn@${(x.body as { start?: number }).start ?? ""}` : x)) ?? "";
+  } catch {
+    return String(Math.random());
+  }
+}
 
 interface GNode {
   id: string;

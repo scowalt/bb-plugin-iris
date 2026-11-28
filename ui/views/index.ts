@@ -5,17 +5,10 @@ import { CardView, DetailsView, DividerView, GridView, RowView, StackView, TabVi
 import { ChartView } from "./chart";
 import { CodeView, DiagramView, DiffView, LogsView, SnippetView, StackTraceView, TreeView } from "./code";
 import { BenchmarkView, CoverageView, DeltaView, FindingsView, TestsView } from "./project";
-import { AcceptanceView, CompareView, ProvenanceView } from "./evidence";
-import { ChangesView, CommitsView, EnvironmentsView, PipelineView, PullRequestView, ThreadsView } from "./live";
 import { BoardView, CalendarView, DecisionView, EstimateView, PlanView, RoadmapView, StatusView, StepsView, TimelineView } from "./planning";
 import { ButtonView, ChecklistView, ColorInputView, DateInputView, InputView, RadioView, RatingView, SegmentedView, SelectView, SliderView, StepperView, TextAreaView, ToggleView } from "./inputs";
 import { ChoicesView, FollowUpsView, SubmitView } from "./pickers";
-import { GalleryView, HotspotsView, MapView, PhotoSearchView } from "./media";
-import { AnnotateView, DeviceFrameView, SwatchesView, TypeSpecimenView } from "./design";
-import { DataGridView } from "./grid";
-import { FunctionPlotView, MathView } from "./math";
-import { GraphView } from "./graph";
-import { LiveLogView, LiveProgressView } from "./livecards";
+import { AcceptanceView, AnnotateView, ChangesView, CommitsView, CompareView, DataGridView, DeviceFrameView, EnvironmentsView, FunctionPlotView, GalleryView, GraphView, HotspotsView, LiveLogView, LiveProgressView, MapView, MathView, PhotoSearchView, PipelineView, ProvenanceView, PullRequestView, SwatchesView, ThreadsView, TypeSpecimenView } from "./lazy";
 import { FlashcardsView, QuizView, SceneView, ShaderView, TimerView, WalkthroughView } from "./lazy";
 import { ErDiagramView, HttpExchangeView, QueryPlanView, SheetView, WaterfallView } from "./lazy";
 import { CodeTourView, DevServersView, RedlineView, TerminalReplayView } from "./lazy";

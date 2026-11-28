@@ -9,7 +9,8 @@
 // folder_files), so nothing is base64-encoded on the way.
 
 import { useRpc } from "@get-bb/plugin-sdk/app";
-import { Chip, CompareView, Glyph, InlineError, Shimmer, cn, literalStrings, num, str, useEnv, useRovingGroup } from "@iris/ui";
+import { Chip, Glyph, InlineError, Shimmer, cn, literalStrings, num, str, useEnv, useRovingGroup } from "@iris/ui";
+import { CompareView } from "./evidence";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   type ComparePair,

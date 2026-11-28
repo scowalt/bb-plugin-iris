@@ -109,3 +109,11 @@ export function rate(samples: { at: number; done: number }[]): number | null {
   const dd = last.done - first.done;
   return dt > 0 && dd > 0 ? dd / dt : null;
 }
+
+/** Whether a progress task is still running, finished, or failed. */
+export function taskOutcome(task: ProgressTask): "running" | "complete" | "failed" {
+  const status = task.status?.toLowerCase();
+  if (status === "failed" || status === "error") return "failed";
+  const known = task.total > 0;
+  return status === "done" || status === "complete" || status === "passed" || (known && task.done >= task.total) ? "complete" : "running";
+}

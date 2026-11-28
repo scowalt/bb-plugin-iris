@@ -4,13 +4,12 @@
 // Pipeline draws a CI run it is given. In the gallery (no thread) the live
 // ones draw sample data, marked as such.
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { defineRpcContract as DefineRpcContract } from "@get-bb/plugin-sdk";
 import { experimental_Diff as HostDiff, experimental_useRpcKeyedQuery, useBbNavigate, useRpc, useSdk } from "@get-bb/plugin-sdk/app";
-import { z } from "zod";
-import { isPendingValue } from "../../core/evaluate";
-import { environmentChangeMatters, projectChangeMatters, threadChangeMatters, type LiveWatch } from "../../core/live-events";
-import { formatValue } from "../../core/format";
-import { normalizePipeline, pipelineCounts, type PipelineJob, type PipelineRun, type PipelineStatus } from "../../core/pipeline";
+import { Chip, Glyph, Shimmer, cn, prStatusContract, str, useEnv } from "@iris/ui";
+import { isPendingValue } from "../core/evaluate";
+import { environmentChangeMatters, projectChangeMatters, threadChangeMatters, type LiveWatch } from "../core/live-events";
+import { formatValue } from "../core/format";
+import { normalizePipeline, pipelineCounts, type PipelineJob, type PipelineRun, type PipelineStatus } from "../core/pipeline";
 import {
   RUNNING,
   failure,
@@ -30,12 +29,10 @@ import {
   type PullRequestInfo,
   type ThreadInfo,
   type ThreadStatus,
-} from "../../core/project";
-import type { RpcContract } from "../../shared/rpc";
-import { useEnv } from "../env";
-import type { Tone } from "../palette";
-import type { ViewProps } from "../render";
-import { Chip, Glyph, Shimmer, cn, str } from "./kit";
+} from "../core/project";
+import type { RpcContract } from "../shared/rpc";
+import type { Tone } from "../ui/palette";
+import type { ViewProps } from "../ui/render";
 import { sampleChanges, sampleCommits, sampleEnvironments, samplePullRequest, sampleThreads } from "./live-samples";
 
 // ---------- reading ----------
@@ -54,18 +51,6 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-// The one read of bb's GitHub PR Status plugin a card holds: while it is held, bb keeps that
-// environment's pull request fresh from GitHub and says when it changed.
-// bb gives the frontend bundle only "@get-bb/plugin-sdk/app" at install, and a git install skips
-// devDependencies, so a runtime import of the SDK root fails to resolve there. defineRpcContract
-// only returns its argument; this keeps its types without the import.
-const defineRpcContract: typeof DefineRpcContract = (contract) => contract as never;
-const prStatus = defineRpcContract({
-  pullRequests: {
-    input: z.object({ keys: z.array(z.string()) }),
-    output: z.record(z.string(), z.unknown()),
-  },
-});
 const NO_KEYS: string[] = [];
 
 /** Shortest gap between two reads of one card, so a burst of edits reads once. */
@@ -192,7 +177,7 @@ function useLive<T>(key: string, load: (threadId: string) => Promise<T>, sample:
   // again when it says one changed.
   const prList = watchRef.current.pullRequests;
   const prKeys = prList?.length ? [...prList].sort() : NO_KEYS;
-  const pr = experimental_useRpcKeyedQuery({ pluginId: "bb--github-pr-status", contract: prStatus, method: "pullRequests", keys: prKeys, enabled: prKeys.length > 0 });
+  const pr = experimental_useRpcKeyedQuery({ pluginId: "bb--github-pr-status", contract: prStatusContract(), method: "pullRequests", keys: prKeys, enabled: prKeys.length > 0 });
   const prSeen = prKeys.length && pr.data ? JSON.stringify(prKeys.map((k) => pr.data?.[k] ?? null)) : null;
   const prLast = useRef<string | null>(null);
   useEffect(() => {
