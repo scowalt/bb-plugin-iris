@@ -1,0 +1,10 @@
+main;boot;loadConfig;readFile 38
+main;boot;loadConfig;parseYaml 64
+main;boot;loadPlugins;require;compileTs 610
+main;boot;loadPlugins;require;readFile 85
+main;boot;initDb;connect 120
+main;boot;initDb;migrate;runSql 210
+main;render;layout 95
+main;render;paint;rasterize 140
+main;render;paint;composite 30
+main;idle 40

@@ -1,0 +1,12 @@
+[
+  { "id": "run", "name": "Add CSV export to the reports page", "kind": "agent", "ms": 362000 },
+  { "id": "plan", "parent": "run", "name": "Plan", "kind": "llm", "model": "opus", "ms": 14200, "tokens": { "input": 41800, "output": 1900 }, "cost": 0.27 },
+  { "id": "read", "parent": "run", "name": "Read reports module", "kind": "step", "ms": 21000 },
+  { "id": "grep", "parent": "read", "name": "Grep", "kind": "tool", "ms": 900, "input": { "pattern": "exportRows" }, "output": "src/reports/table.ts:12" },
+  { "id": "readf", "parent": "read", "name": "Read", "kind": "tool", "ms": 600, "input": { "file": "src/reports/table.ts" } },
+  { "id": "impl", "parent": "run", "name": "Write the exporter", "kind": "llm", "model": "opus", "ms": 48800, "tokens": { "input": 63300, "output": 5200 }, "cost": 0.43 },
+  { "id": "test1", "parent": "run", "name": "Bash", "kind": "tool", "ms": 118000, "input": { "command": "npm test" }, "error": "2 failed: escapes quotes, keeps column order" },
+  { "id": "fix", "parent": "run", "name": "Fix the escaping", "kind": "llm", "model": "opus", "ms": 31500, "tokens": { "input": 72100, "output": 2400 }, "cost": 0.41 },
+  { "id": "test2", "parent": "run", "name": "Bash", "kind": "tool", "ms": 112000, "input": { "command": "npm test" }, "output": "214 passed" },
+  { "id": "sum", "parent": "run", "name": "Summarize", "kind": "llm", "model": "opus", "ms": 9800, "tokens": { "input": 74000, "output": 700 }, "cost": 0.29 }
+]

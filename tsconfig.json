@@ -22,21 +22,22 @@
       ]
     },
     "noEmit": true,
-    "skipLibCheck": false,
+    "skipLibCheck": true,
     "resolveJsonModule": true
   },
   "include": [
     "site",
     "server.ts",
     "app.tsx",
-    "components",
+    "bb-source.ts",
+    "project-source.ts",
+    "web-source.ts",
     "lib",
-    "hooks",
     "core",
     "chunks",
     "ui",
     "shared",
-    "chunks",
-    "tests"
+    "tests",
+    "evals"
   ]
 }

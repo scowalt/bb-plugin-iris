@@ -1,0 +1,1548 @@
+{
+ "numTotalTests": 147,
+ "numPassedTests": 142,
+ "numFailedTests": 2,
+ "numPendingTests": 3,
+ "numTodoTests": 0,
+ "numTotalTestSuites": 6,
+ "success": false,
+ "startTime": 1764300000000,
+ "testResults": [
+  {
+   "name": "/repo/tests/parse.test.ts",
+   "status": "failed",
+   "message": "",
+   "startTime": 1764300000000,
+   "endTime": 1764300000400,
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > handles empty input",
+     "title": "handles empty input",
+     "status": "failed",
+     "duration": 12,
+     "failureMessages": [
+      "AssertionError: expected [] to deeply equal [ { type: 'root' } ]"
+     ],
+     "location": {
+      "line": 41,
+      "column": 3
+     }
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 1",
+     "title": "case 1",
+     "status": "passed",
+     "duration": 3,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 2",
+     "title": "case 2",
+     "status": "passed",
+     "duration": 10,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 3",
+     "title": "case 3",
+     "status": "passed",
+     "duration": 17,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 4",
+     "title": "case 4",
+     "status": "passed",
+     "duration": 24,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 5",
+     "title": "case 5",
+     "status": "passed",
+     "duration": 31,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 6",
+     "title": "case 6",
+     "status": "passed",
+     "duration": 38,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 7",
+     "title": "case 7",
+     "status": "passed",
+     "duration": 5,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 8",
+     "title": "case 8",
+     "status": "passed",
+     "duration": 12,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 9",
+     "title": "case 9",
+     "status": "passed",
+     "duration": 19,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 10",
+     "title": "case 10",
+     "status": "passed",
+     "duration": 26,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 11",
+     "title": "case 11",
+     "status": "passed",
+     "duration": 33,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 12",
+     "title": "case 12",
+     "status": "passed",
+     "duration": 40,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 13",
+     "title": "case 13",
+     "status": "passed",
+     "duration": 7,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 14",
+     "title": "case 14",
+     "status": "passed",
+     "duration": 14,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 15",
+     "title": "case 15",
+     "status": "passed",
+     "duration": 21,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 16",
+     "title": "case 16",
+     "status": "passed",
+     "duration": 28,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 17",
+     "title": "case 17",
+     "status": "passed",
+     "duration": 35,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 18",
+     "title": "case 18",
+     "status": "passed",
+     "duration": 42,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 19",
+     "title": "case 19",
+     "status": "passed",
+     "duration": 9,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 20",
+     "title": "case 20",
+     "status": "passed",
+     "duration": 16,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 21",
+     "title": "case 21",
+     "status": "passed",
+     "duration": 23,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 22",
+     "title": "case 22",
+     "status": "passed",
+     "duration": 30,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 23",
+     "title": "case 23",
+     "status": "passed",
+     "duration": 37,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "parse"
+     ],
+     "fullName": "parse > case 24",
+     "title": "case 24",
+     "status": "passed",
+     "duration": 4,
+     "failureMessages": []
+    }
+   ]
+  },
+  {
+   "name": "/repo/tests/render.test.ts",
+   "status": "failed",
+   "message": "",
+   "startTime": 1764300000000,
+   "endTime": 1764300000400,
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > keeps focus after update",
+     "title": "keeps focus after update",
+     "status": "failed",
+     "duration": 12,
+     "failureMessages": [
+      "AssertionError: expected <body> to be <input#search>"
+     ],
+     "location": {
+      "line": 117,
+      "column": 3
+     }
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 1",
+     "title": "case 1",
+     "status": "passed",
+     "duration": 11,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 2",
+     "title": "case 2",
+     "status": "passed",
+     "duration": 18,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 3",
+     "title": "case 3",
+     "status": "passed",
+     "duration": 25,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 4",
+     "title": "case 4",
+     "status": "passed",
+     "duration": 32,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 5",
+     "title": "case 5",
+     "status": "passed",
+     "duration": 39,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 6",
+     "title": "case 6",
+     "status": "passed",
+     "duration": 6,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 7",
+     "title": "case 7",
+     "status": "passed",
+     "duration": 13,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 8",
+     "title": "case 8",
+     "status": "passed",
+     "duration": 20,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 9",
+     "title": "case 9",
+     "status": "passed",
+     "duration": 27,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 10",
+     "title": "case 10",
+     "status": "passed",
+     "duration": 34,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 11",
+     "title": "case 11",
+     "status": "passed",
+     "duration": 41,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 12",
+     "title": "case 12",
+     "status": "passed",
+     "duration": 8,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 13",
+     "title": "case 13",
+     "status": "passed",
+     "duration": 15,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 14",
+     "title": "case 14",
+     "status": "passed",
+     "duration": 22,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 15",
+     "title": "case 15",
+     "status": "passed",
+     "duration": 29,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 16",
+     "title": "case 16",
+     "status": "passed",
+     "duration": 36,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 17",
+     "title": "case 17",
+     "status": "passed",
+     "duration": 3,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 18",
+     "title": "case 18",
+     "status": "passed",
+     "duration": 10,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 19",
+     "title": "case 19",
+     "status": "passed",
+     "duration": 17,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 20",
+     "title": "case 20",
+     "status": "passed",
+     "duration": 24,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 21",
+     "title": "case 21",
+     "status": "passed",
+     "duration": 31,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 22",
+     "title": "case 22",
+     "status": "passed",
+     "duration": 38,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 23",
+     "title": "case 23",
+     "status": "passed",
+     "duration": 5,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "render"
+     ],
+     "fullName": "render > case 24",
+     "title": "case 24",
+     "status": "passed",
+     "duration": 12,
+     "failureMessages": []
+    }
+   ]
+  },
+  {
+   "name": "/repo/tests/store.test.ts",
+   "status": "passed",
+   "message": "",
+   "startTime": 1764300000000,
+   "endTime": 1764300000400,
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > pending case 1",
+     "title": "pending case 1",
+     "status": "skipped",
+     "duration": 0,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > pending case 2",
+     "title": "pending case 2",
+     "status": "skipped",
+     "duration": 0,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 1",
+     "title": "case 1",
+     "status": "passed",
+     "duration": 19,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 2",
+     "title": "case 2",
+     "status": "passed",
+     "duration": 26,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 3",
+     "title": "case 3",
+     "status": "passed",
+     "duration": 33,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 4",
+     "title": "case 4",
+     "status": "passed",
+     "duration": 40,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 5",
+     "title": "case 5",
+     "status": "passed",
+     "duration": 7,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 6",
+     "title": "case 6",
+     "status": "passed",
+     "duration": 14,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 7",
+     "title": "case 7",
+     "status": "passed",
+     "duration": 21,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 8",
+     "title": "case 8",
+     "status": "passed",
+     "duration": 28,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 9",
+     "title": "case 9",
+     "status": "passed",
+     "duration": 35,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 10",
+     "title": "case 10",
+     "status": "passed",
+     "duration": 42,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 11",
+     "title": "case 11",
+     "status": "passed",
+     "duration": 9,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 12",
+     "title": "case 12",
+     "status": "passed",
+     "duration": 16,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 13",
+     "title": "case 13",
+     "status": "passed",
+     "duration": 23,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 14",
+     "title": "case 14",
+     "status": "passed",
+     "duration": 30,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 15",
+     "title": "case 15",
+     "status": "passed",
+     "duration": 37,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 16",
+     "title": "case 16",
+     "status": "passed",
+     "duration": 4,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 17",
+     "title": "case 17",
+     "status": "passed",
+     "duration": 11,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 18",
+     "title": "case 18",
+     "status": "passed",
+     "duration": 18,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 19",
+     "title": "case 19",
+     "status": "passed",
+     "duration": 25,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 20",
+     "title": "case 20",
+     "status": "passed",
+     "duration": 32,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 21",
+     "title": "case 21",
+     "status": "passed",
+     "duration": 39,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 22",
+     "title": "case 22",
+     "status": "passed",
+     "duration": 6,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 23",
+     "title": "case 23",
+     "status": "passed",
+     "duration": 13,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "store"
+     ],
+     "fullName": "store > case 24",
+     "title": "case 24",
+     "status": "passed",
+     "duration": 20,
+     "failureMessages": []
+    }
+   ]
+  },
+  {
+   "name": "/repo/tests/router.test.ts",
+   "status": "passed",
+   "message": "",
+   "startTime": 1764300000000,
+   "endTime": 1764300000400,
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 1",
+     "title": "case 1",
+     "status": "passed",
+     "duration": 27,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 2",
+     "title": "case 2",
+     "status": "passed",
+     "duration": 34,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 3",
+     "title": "case 3",
+     "status": "passed",
+     "duration": 41,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 4",
+     "title": "case 4",
+     "status": "passed",
+     "duration": 8,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 5",
+     "title": "case 5",
+     "status": "passed",
+     "duration": 15,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 6",
+     "title": "case 6",
+     "status": "passed",
+     "duration": 22,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 7",
+     "title": "case 7",
+     "status": "passed",
+     "duration": 29,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 8",
+     "title": "case 8",
+     "status": "passed",
+     "duration": 36,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 9",
+     "title": "case 9",
+     "status": "passed",
+     "duration": 3,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 10",
+     "title": "case 10",
+     "status": "passed",
+     "duration": 10,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 11",
+     "title": "case 11",
+     "status": "passed",
+     "duration": 17,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 12",
+     "title": "case 12",
+     "status": "passed",
+     "duration": 24,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 13",
+     "title": "case 13",
+     "status": "passed",
+     "duration": 31,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 14",
+     "title": "case 14",
+     "status": "passed",
+     "duration": 38,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 15",
+     "title": "case 15",
+     "status": "passed",
+     "duration": 5,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 16",
+     "title": "case 16",
+     "status": "passed",
+     "duration": 12,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 17",
+     "title": "case 17",
+     "status": "passed",
+     "duration": 19,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 18",
+     "title": "case 18",
+     "status": "passed",
+     "duration": 26,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 19",
+     "title": "case 19",
+     "status": "passed",
+     "duration": 33,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 20",
+     "title": "case 20",
+     "status": "passed",
+     "duration": 40,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 21",
+     "title": "case 21",
+     "status": "passed",
+     "duration": 7,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 22",
+     "title": "case 22",
+     "status": "passed",
+     "duration": 14,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 23",
+     "title": "case 23",
+     "status": "passed",
+     "duration": 21,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "router"
+     ],
+     "fullName": "router > case 24",
+     "title": "case 24",
+     "status": "passed",
+     "duration": 28,
+     "failureMessages": []
+    }
+   ]
+  },
+  {
+   "name": "/repo/tests/format.test.ts",
+   "status": "passed",
+   "message": "",
+   "startTime": 1764300000000,
+   "endTime": 1764300000400,
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 1",
+     "title": "case 1",
+     "status": "passed",
+     "duration": 35,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 2",
+     "title": "case 2",
+     "status": "passed",
+     "duration": 42,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 3",
+     "title": "case 3",
+     "status": "passed",
+     "duration": 9,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 4",
+     "title": "case 4",
+     "status": "passed",
+     "duration": 16,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 5",
+     "title": "case 5",
+     "status": "passed",
+     "duration": 23,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 6",
+     "title": "case 6",
+     "status": "passed",
+     "duration": 30,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 7",
+     "title": "case 7",
+     "status": "passed",
+     "duration": 37,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 8",
+     "title": "case 8",
+     "status": "passed",
+     "duration": 4,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 9",
+     "title": "case 9",
+     "status": "passed",
+     "duration": 11,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 10",
+     "title": "case 10",
+     "status": "passed",
+     "duration": 18,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 11",
+     "title": "case 11",
+     "status": "passed",
+     "duration": 25,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 12",
+     "title": "case 12",
+     "status": "passed",
+     "duration": 32,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 13",
+     "title": "case 13",
+     "status": "passed",
+     "duration": 39,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 14",
+     "title": "case 14",
+     "status": "passed",
+     "duration": 6,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 15",
+     "title": "case 15",
+     "status": "passed",
+     "duration": 13,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 16",
+     "title": "case 16",
+     "status": "passed",
+     "duration": 20,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 17",
+     "title": "case 17",
+     "status": "passed",
+     "duration": 27,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 18",
+     "title": "case 18",
+     "status": "passed",
+     "duration": 34,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 19",
+     "title": "case 19",
+     "status": "passed",
+     "duration": 41,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 20",
+     "title": "case 20",
+     "status": "passed",
+     "duration": 8,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 21",
+     "title": "case 21",
+     "status": "passed",
+     "duration": 15,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 22",
+     "title": "case 22",
+     "status": "passed",
+     "duration": 22,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 23",
+     "title": "case 23",
+     "status": "passed",
+     "duration": 29,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "format"
+     ],
+     "fullName": "format > case 24",
+     "title": "case 24",
+     "status": "passed",
+     "duration": 36,
+     "failureMessages": []
+    }
+   ]
+  },
+  {
+   "name": "/repo/tests/api.test.ts",
+   "status": "passed",
+   "message": "",
+   "startTime": 1764300000000,
+   "endTime": 1764300000400,
+   "assertionResults": [
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > pending case 1",
+     "title": "pending case 1",
+     "status": "skipped",
+     "duration": 0,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 1",
+     "title": "case 1",
+     "status": "passed",
+     "duration": 3,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 2",
+     "title": "case 2",
+     "status": "passed",
+     "duration": 10,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 3",
+     "title": "case 3",
+     "status": "passed",
+     "duration": 17,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 4",
+     "title": "case 4",
+     "status": "passed",
+     "duration": 24,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 5",
+     "title": "case 5",
+     "status": "passed",
+     "duration": 31,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 6",
+     "title": "case 6",
+     "status": "passed",
+     "duration": 38,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 7",
+     "title": "case 7",
+     "status": "passed",
+     "duration": 5,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 8",
+     "title": "case 8",
+     "status": "passed",
+     "duration": 12,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 9",
+     "title": "case 9",
+     "status": "passed",
+     "duration": 19,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 10",
+     "title": "case 10",
+     "status": "passed",
+     "duration": 26,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 11",
+     "title": "case 11",
+     "status": "passed",
+     "duration": 33,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 12",
+     "title": "case 12",
+     "status": "passed",
+     "duration": 40,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 13",
+     "title": "case 13",
+     "status": "passed",
+     "duration": 7,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 14",
+     "title": "case 14",
+     "status": "passed",
+     "duration": 14,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 15",
+     "title": "case 15",
+     "status": "passed",
+     "duration": 21,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 16",
+     "title": "case 16",
+     "status": "passed",
+     "duration": 28,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 17",
+     "title": "case 17",
+     "status": "passed",
+     "duration": 35,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 18",
+     "title": "case 18",
+     "status": "passed",
+     "duration": 42,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 19",
+     "title": "case 19",
+     "status": "passed",
+     "duration": 9,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 20",
+     "title": "case 20",
+     "status": "passed",
+     "duration": 16,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 21",
+     "title": "case 21",
+     "status": "passed",
+     "duration": 23,
+     "failureMessages": []
+    },
+    {
+     "ancestorTitles": [
+      "api"
+     ],
+     "fullName": "api > case 22",
+     "title": "case 22",
+     "status": "passed",
+     "duration": 30,
+     "failureMessages": []
+    }
+   ]
+  }
+ ]
+}

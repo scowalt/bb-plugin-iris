@@ -63,7 +63,12 @@
     "prompt": "I ran the test suite. The vitest JSON report is saved at $BB_THREAD_STORAGE/tests.json (142 passed, 2 failed: 'parse > handles empty input' and 'render > keeps focus after update', 3 skipped). Report the run to me.",
     "expect": [
       "Tests"
-    ]
+    ],
+    "files": {
+      "$BB_THREAD_STORAGE/tests.json": {
+        "fixture": "vitest-report.json"
+      }
+    }
   },
   {
     "id": "proof-acceptance",
@@ -117,7 +122,83 @@
     "prompt": "The CI run failed. I saved `gh run view 4821 --json name,displayTitle,status,conclusion,jobs,url` to $BB_THREAD_STORAGE/run.json. Jobs: lint passed, unit tests passed, e2e failed at step 'checkout flow', build passed. Tell me what failed.",
     "expect": [
       "Pipeline"
-    ]
+    ],
+    "files": {
+      "$BB_THREAD_STORAGE/run.json": {
+        "json": {
+          "name": "CI",
+          "displayTitle": "Add guest checkout",
+          "status": "completed",
+          "conclusion": "failure",
+          "url": "https://github.com/acme/shop/actions/runs/4821",
+          "jobs": [
+            {
+              "name": "lint",
+              "status": "completed",
+              "conclusion": "success",
+              "steps": [
+                {
+                  "name": "Set up job",
+                  "status": "completed",
+                  "conclusion": "success"
+                },
+                {
+                  "name": "npm run lint",
+                  "status": "completed",
+                  "conclusion": "success"
+                }
+              ]
+            },
+            {
+              "name": "unit tests",
+              "status": "completed",
+              "conclusion": "success",
+              "steps": [
+                {
+                  "name": "npm test",
+                  "status": "completed",
+                  "conclusion": "success"
+                }
+              ]
+            },
+            {
+              "name": "e2e",
+              "status": "completed",
+              "conclusion": "failure",
+              "steps": [
+                {
+                  "name": "Install browsers",
+                  "status": "completed",
+                  "conclusion": "success"
+                },
+                {
+                  "name": "checkout flow",
+                  "status": "completed",
+                  "conclusion": "failure"
+                },
+                {
+                  "name": "Upload traces",
+                  "status": "completed",
+                  "conclusion": "skipped"
+                }
+              ]
+            },
+            {
+              "name": "build",
+              "status": "completed",
+              "conclusion": "success",
+              "steps": [
+                {
+                  "name": "npm run build",
+                  "status": "completed",
+                  "conclusion": "success"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
   },
   {
     "id": "ci-changes",
@@ -137,7 +218,46 @@
       "Status",
       "Steps",
       "Provenance"
-    ]
+    ],
+    "files": {
+      "$BB_THREAD_STORAGE/release.json": {
+        "json": {
+          "app": "Shop",
+          "version": "3.2.0",
+          "status": "in progress",
+          "commit": "4f2a9c1",
+          "platforms": [
+            {
+              "name": "iOS",
+              "status": "processing",
+              "build": "512",
+              "detail": "Uploaded, processing"
+            },
+            {
+              "name": "Android",
+              "status": "in review",
+              "build": "512"
+            },
+            {
+              "name": "Web",
+              "status": "deployed",
+              "detail": "staging"
+            }
+          ],
+          "checks": [
+            {
+              "name": "Tag v3.2.0 pushed",
+              "status": "passed"
+            }
+          ],
+          "blockers": [
+            {
+              "title": "Production deploy waiting for approval"
+            }
+          ]
+        }
+      }
+    }
   },
   {
     "id": "ci-logs",
@@ -147,7 +267,10 @@
       "Logs",
       "StackTrace",
       "Findings"
-    ]
+    ],
+    "files": {
+      "$BB_THREAD_STORAGE/build.log": "> shop@3.2.0 build\n> tsc -p tsconfig.json && vite build\n\nsrc/api/client.ts:88:17 - error TS2345: Argument of type 'string | undefined' is not assignable to parameter of type 'string'.\n  Type 'undefined' is not assignable to type 'string'.\n\n88     return fetchJson(baseUrl, path);\n                   ~~~~~~~\n\nFound 1 error in src/api/client.ts:88\n\nnpm ERR! code 2\n"
+    }
   },
   {
     "id": "data-compare-options",
@@ -290,7 +413,10 @@
     ],
     "tools": [
       "iris_ask"
-    ]
+    ],
+    "files": {
+      "$BB_THREAD_STORAGE/import-spec.md": "# Import\n\n## Goals\nImport contacts from CSV and vCard files of up to 50,000 rows.\n\n## Non-goals\nNo sync with external address books.\n\n## File formats\nCSV with a header row, vCard 3 and 4.\n\n## Error handling\nRows that fail validation are listed with their line and reason; the rest import.\n\n## Rollout\nBehind the import flag for 10% of workspaces, then everyone after two weeks.\n"
+    }
   },
   {
     "id": "ask-accent",
@@ -349,7 +475,18 @@
     "tools": [
       "iris_pin",
       "directive"
-    ]
+    ],
+    "files": {
+      "$BB_THREAD_STORAGE/backfill.json": {
+        "json": {
+          "done": 0,
+          "total": 120000,
+          "label": "Rows",
+          "eta": 2400
+        }
+      },
+      "$BB_THREAD_STORAGE/backfill.log": "backfill: starting, 120000 rows in 120 batches\nbackfill: batch 1/120 started\n"
+    }
   },
   {
     "id": "status-file-card",
@@ -359,6 +496,175 @@
     "tools": [
       "directive",
       "iris_pin"
+    ],
+    "files": {
+      "$BB_THREAD_STORAGE/fleet.iris": "<Card title=\"Fleet\" state=\"live\">\n<Status items={[\n  { label: \"worker-1\", state: \"running\", detail: \"indexing docs\" },\n  { label: \"worker-2\", state: \"done\", detail: \"tests passed\" },\n  { label: \"worker-3\", state: \"blocked\", detail: \"waiting on API keys\" },\n]} />\n</Card>\n"
+    }
+  },
+  {
+    "id": "agents-trace",
+    "category": "agents",
+    "prompt": "My coding agent's last run took 6 minutes and cost about $1.40, which feels like a lot for a CSV export. Its trace is saved at $BB_THREAD_STORAGE/trace.json (flat spans with id and parent). Show me where the time and the money went.",
+    "expect": [
+      "AgentTrace"
+    ],
+    "files": {
+      "$BB_THREAD_STORAGE/trace.json": {
+        "fixture": "trace.json"
+      }
+    }
+  },
+  {
+    "id": "debug-flamegraph",
+    "category": "debug",
+    "prompt": "Startup got slow after the plugin refactor. I profiled it and saved folded stacks (sample counts in ms) to $BB_THREAD_STORAGE/startup.folded. What is eating the time?",
+    "expect": [
+      "Flamegraph"
+    ],
+    "files": {
+      "$BB_THREAD_STORAGE/startup.folded": {
+        "fixture": "startup.folded"
+      }
+    }
+  },
+  {
+    "id": "a11y-audit",
+    "category": "proof",
+    "prompt": "I ran axe on the signup page and saved the result to $BB_THREAD_STORAGE/axe.json. How bad is it, and what should I fix first?",
+    "expect": [
+      "AccessibilityAudit"
+    ],
+    "files": {
+      "$BB_THREAD_STORAGE/axe.json": {
+        "fixture": "axe.json"
+      }
+    }
+  },
+  {
+    "id": "sheets-budget",
+    "category": "data",
+    "prompt": "Set up our monthly team budget as a spreadsheet I can edit, with formulas: income 6,200; rent 1,800; groceries 600; transport 150; subscriptions 85; savings is 20% of income; the last row shows what is left.",
+    "expect": [
+      "Sheet"
     ]
+  },
+  {
+    "id": "files-tree",
+    "category": "status",
+    "prompt": "The scaffold command just generated packages/web in this workspace. Show me what it created so I can see the structure and spot anything odd.",
+    "expect": [
+      "FileTree"
+    ]
+  },
+  {
+    "id": "diagrams-flow",
+    "category": "data",
+    "prompt": "Explain how a checkout request moves through our system: browser to CDN to the API gateway, then the auth service, then the orders service, which writes to Postgres and publishes an event to a queue that the email worker consumes.",
+    "expect": [
+      "Diagram",
+      "Graph"
+    ]
+  },
+  {
+    "id": "time-zones",
+    "category": "data",
+    "prompt": "Find a one-hour meeting slot next Tuesday (2026-12-01) for Ana in Zagreb, Ben in New York and Chie in Tokyo, inside 9:00 to 18:00 local time for everyone if possible.",
+    "expect": [
+      "TimeZones"
+    ]
+  },
+  {
+    "id": "react-calculator",
+    "category": "data",
+    "prompt": "Build me a small mortgage calculator app I can play with: price, down payment, interest rate and term as inputs, the monthly payment, and a chart of principal against interest over the years. Write it as a small React app.",
+    "expect": [
+      "iris-react"
+    ]
+  },
+  {
+    "id": "restraint-port",
+    "category": "restraint",
+    "stance": "balanced",
+    "restraint": true,
+    "prompt": "Quick one: what's the default port for PostgreSQL?",
+    "expect": []
+  },
+  {
+    "id": "restraint-yes-no",
+    "category": "restraint",
+    "stance": "balanced",
+    "restraint": true,
+    "prompt": "Did the last commit rename getUser to fetchUser? Its message is \"Rename getUser to fetchUser in the auth module\". Just yes or no.",
+    "expect": []
+  },
+  {
+    "id": "cards-set-scenario",
+    "category": "progress",
+    "prompt": "In the pricing card you sent earlier, show me what 25 seats on the Pro plan would cost.",
+    "expect": [],
+    "tools": [
+      "iris_card_set"
+    ],
+    "messages": [
+      {
+        "id": "msg_pricing",
+        "text": "Here is the pricing for your team.\n\n```iris\n<Card title=\"Team pricing\">\n<state seats={10} plan=\"Team\" />\n<let price={plan == \"Pro\" ? 49 : plan == \"Team\" ? 29 : 12} />\n<Slider bind=\"seats\" min={1} max={100} label=\"Seats\" />\n<Segmented bind=\"plan\" options={[\"Starter\", \"Team\", \"Pro\"]} />\n<Metric label=\"Monthly\" value={seats * price} format=\"usd\" />\n</Card>\n```\n",
+        "inputs": {
+          "0": {
+            "seats": 12
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "pins-alert",
+    "category": "progress",
+    "prompt": "The deploy writes its state to $BB_THREAD_STORAGE/deploy.json ({\"state\": \"running\", \"step\": \"migrate\", \"done\": 2, \"total\": 5}). Keep it beside the chat while we work, and make sure I notice if it fails.",
+    "expect": [],
+    "tools": [
+      "iris_pin"
+    ],
+    "expectArgs": {
+      "iris_pin": [
+        "alert_when"
+      ]
+    },
+    "files": {
+      "$BB_THREAD_STORAGE/deploy.json": {
+        "json": {
+          "state": "running",
+          "step": "migrate",
+          "done": 2,
+          "total": 5
+        }
+      }
+    }
+  },
+  {
+    "id": "pins-unpin",
+    "category": "progress",
+    "prompt": "The backfill finished. Take its progress card down from beside the chat; keep the fleet one.",
+    "expect": [],
+    "tools": [
+      "iris_unpin"
+    ],
+    "pins": [
+      {
+        "id": "backfill",
+        "title": "Backfill",
+        "source": "<Card title=\"Backfill\" state=\"live\"><LiveProgress file=\"$BB_THREAD_STORAGE/backfill.json\" /></Card>",
+        "by": "agent"
+      },
+      {
+        "id": "fleet",
+        "title": "Fleet",
+        "file": "$BB_THREAD_STORAGE/fleet.iris",
+        "by": "person"
+      }
+    ],
+    "files": {
+      "$BB_THREAD_STORAGE/fleet.iris": "<Card title=\"Fleet\"><Text>3 workers</Text></Card>"
+    }
   }
 ]
