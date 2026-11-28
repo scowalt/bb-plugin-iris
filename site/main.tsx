@@ -1,42 +1,40 @@
 // The public Iris site: a front page, the real gallery and a live editor, running
 // the same views as the plugin with bb's SDK swapped for site/sdk-shim.tsx.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { CATALOG, GROUPS } from "../core/catalog";
-import { IrisBlock } from "../ui/block";
 import { IrisMark } from "../ui/brand";
-import { GalleryPage, hasGalleryEntry } from "../ui/gallery";
 import { Glyph, cn } from "../ui/views/kit";
-import { Editor, type EditorApi } from "./editor";
-import { ESTIMATE, Landing } from "./landing";
-import { Toasts, toast } from "./sdk-shim";
-import { REPO, copyInstall, copyText, decode, encode, store } from "./share";
+import { parseRoute, routeTitle, type Route } from "./route";
+import { Toasts } from "./sdk-shim";
+import { REPO, copyInstall, store } from "./share";
 import { THEMES, defaultTheme, type ThemeName } from "./themes";
 
-type Route =
-  | { page: "home" }
-  | { page: "components"; subPath: string; missing: string | null }
-  | { page: "play"; shared: string | null; badLink: boolean };
+// Each page loads on its own, so the front page never waits for the gallery or the editor.
+const Landing = lazy(() => import("./landing").then((m) => ({ default: m.Landing })));
+const Playground = lazy(() => import("./playground"));
+const GalleryRoute = lazy(() => import("./gallery-route"));
 
-function parse(hash: string): Route {
-  const route = hash.replace(/^#\/?/, "").replace(/\/+$/, "");
-  if (!route) return { page: "home" };
-  if (/^play(\?|$)/i.test(route)) {
-    const code = new URLSearchParams(route.split("?")[1] ?? "").get("c");
-    const shared = code ? decode(code) : null;
-    return { page: "play", shared: shared || null, badLink: Boolean(code) && !shared };
+/** A page whose code didn't arrive (a dropped connection, or a tab left open across a release) offers a reload instead of a blank page. */
+class PageLoad extends Component<{ page: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
   }
-  // #/components, #/components/Chart and #/Chart all work; an unknown name lands on the overview with a note.
-  const sub = route.replace(/^components\/?/i, "");
-  const name = (() => {
-    try {
-      return decodeURIComponent(sub.split("/")[0] ?? "");
-    } catch {
-      return sub;
-    }
-  })();
-  if (!name || hasGalleryEntry(name)) return { page: "components", subPath: name, missing: null };
-  return { page: "components", subPath: "", missing: name };
+  componentDidUpdate(prev: { page: string }) {
+    if (prev.page !== this.props.page && this.state.failed) this.setState({ failed: false });
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="site-load-failed" role="alert">
+        <p>This page didn't load. The site may have just been updated.</p>
+        <button type="button" className="site-button site-button-primary" onClick={() => location.reload()}>
+          <Glyph name="refresh-cw" size={15} />
+          Reload
+        </button>
+      </div>
+    );
+  }
 }
 
 function useHash(): string {
@@ -110,7 +108,9 @@ function ThemeMenu({ theme, setTheme }: { theme: ThemeName; setTheme: (t: ThemeN
       ref={box}
       onKeyDown={open ? onKeyDown : undefined}
       onBlur={(e) => {
-        if (open && !box.current?.contains(e.relatedTarget as Node)) setOpen(false);
+        // Safari and Firefox don't focus a clicked button, so a blur with nowhere to go is a click
+        // in progress; the outside pointerdown above closes the menu for clicks elsewhere.
+        if (open && e.relatedTarget && !box.current?.contains(e.relatedTarget as Node)) setOpen(false);
       }}
     >
       <button ref={trigger} type="button" className="site-icon-button site-theme-trigger" aria-expanded={open} aria-controls="site-theme-list" aria-label={`Theme: ${theme}`} onClick={() => setOpen((o) => !o)}>
@@ -181,124 +181,16 @@ function Header({ page, theme, setTheme }: { page: Route["page"]; theme: ThemeNa
   );
 }
 
-const DRAFT = "iris-play-source";
-
-function Playground({ shared, badLink }: { shared: string | null; badLink: boolean }) {
-  // A shared link wins; otherwise the last edit in this tab comes back, so leaving the page loses nothing.
-  const [source, setSource] = useState(() => shared ?? store.get("session", DRAFT) ?? ESTIMATE);
-  const [view, setView] = useState<"edit" | "preview">("edit");
-  const [width, setWidth] = useState<"chat" | "phone">("chat");
-  const [run, setRun] = useState(0);
-  const editor = useRef<EditorApi | null>(null);
-  const examples = useMemo(() => GROUPS.map((g) => ({ group: g, names: CATALOG.filter((c) => c.group === g).map((c) => c.name) })).filter((g) => g.names.length), []);
-  useEffect(() => {
-    if (shared !== null) {
-      editor.current ? editor.current.replaceAll(shared) : setSource(shared);
-      // Once opened, the link's markup is the draft; Back won't bring the link's version over later edits.
-      history.replaceState(null, "", "#/play");
-    }
-  }, [shared]);
-  useEffect(() => {
-    if (badLink) {
-      toast("That link's markup couldn't be read, so the playground opened your last draft.");
-      history.replaceState(null, "", "#/play");
-    }
-  }, [badLink]);
-  useEffect(() => {
-    const t = setTimeout(() => store.set("session", DRAFT, source), 300);
-    return () => clearTimeout(t);
-  }, [source]);
-  const replace = (text: string) => (editor.current ? editor.current.replaceAll(text) : setSource(text));
-  const share = () => void copyText(`${location.origin}${location.pathname}#/play?c=${encode(source)}`, "Link copied. It opens this markup in the playground.");
-  return (
-    <div className="site-play" data-view={view}>
-      <div className="site-play-switch" role="tablist" aria-label="View">
-        {(["edit", "preview"] as const).map((v) => (
-          <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}>
-            {v === "edit" ? "Markup" : "Preview"}
-          </button>
-        ))}
-      </div>
-      <section className="site-play-pane site-play-edit" aria-label="Markup">
-        <div className="site-toolbar">
-          <label className="site-select">
-            <Glyph name="layout-grid" size={14} />
-            <select
-              value=""
-              onChange={(e) => {
-                const c = CATALOG.find((x) => x.name === e.target.value);
-                if (c) replace(c.example);
-              }}
-              aria-label="Load a component's example"
-            >
-              <option value="">Load an example</option>
-              {examples.map((g) => (
-                <optgroup key={g.group} label={g.group}>
-                  {g.names.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-            <Glyph name="chevron-down" size={14} />
-          </label>
-          <span className="site-toolbar-spacer" />
-          <button type="button" className="site-icon-button" onClick={() => replace(ESTIMATE)} aria-label="Start over" title="Start over (Cmd+Z undoes it)">
-            <Glyph name="rotate-ccw" size={15} />
-          </button>
-          <button type="button" className="site-icon-button" onClick={() => void copyText(source, "Markup copied")} aria-label="Copy the markup" title="Copy the markup">
-            <Glyph name="copy" size={15} />
-          </button>
-          <button type="button" className="site-button site-button-sm site-share" onClick={share} aria-label="Copy a share link">
-            <Glyph name="link" size={14} />
-            <span>Share</span>
-          </button>
-        </div>
-        <Editor value={source} onChange={setSource} label="Iris markup" api={editor} />
-        <p className="site-play-hint" id="site-editor-hint">
-          The preview renders as you type. Tab indents; press Esc, then Tab, to move on. Loading an example or starting over can be undone with Cmd+Z. <a href="#/components">Every prop is in the gallery.</a>
-        </p>
-      </section>
-      <section className="site-play-pane site-play-preview" aria-label="Preview">
-        <div className="site-toolbar">
-          <span className="site-toolbar-title">Preview</span>
-          <span className="site-toolbar-spacer" />
-          <div className="site-seg" role="radiogroup" aria-label="Preview width">
-            {(["chat", "phone"] as const).map((w) => (
-              <button key={w} type="button" role="radio" aria-checked={width === w} onClick={() => setWidth(w)} title={w === "chat" ? "Chat width" : "Phone width"}>
-                <Glyph name={w === "chat" ? "monitor" : "smartphone"} size={14} />
-                <span>{w === "chat" ? "Chat" : "Phone"}</span>
-              </button>
-            ))}
-          </div>
-          <button type="button" className="site-icon-button" onClick={() => setRun((n) => n + 1)} aria-label="Run again" title="Run again">
-            <Glyph name="refresh-cw" size={15} />
-          </button>
-        </div>
-        <div className="site-play-canvas">
-          <div className="site-play-frame" data-width={width} data-iris-stage="">
-            <IrisBlock key={run} source={source} streaming={false} threadId={null} mode="gallery" stateKey={null} />
-          </div>
-        </div>
-      </section>
-    </div>
-  );
-}
-
 function App() {
-  const route = parse(useHash());
+  const route = parseRoute(useHash());
   const [theme, setTheme] = useTheme();
   useEffect(() => {
     document.getElementById("site-main")?.scrollTo({ top: 0 });
   }, [route.page]);
-  const missing = route.page === "components" ? route.missing : null;
+  const title = routeTitle(route);
   useEffect(() => {
-    if (!missing) return;
-    toast(`There's no component named "${missing.slice(0, 60)}". Here is every one.`);
-    history.replaceState(null, "", "#/components");
-  }, [missing]);
+    document.title = title;
+  }, [title]);
   return (
     <div className="site-shell">
       <button type="button" className="site-skip" onClick={() => document.getElementById("site-main")?.focus()}>
@@ -306,7 +198,11 @@ function App() {
       </button>
       <Header page={route.page} theme={theme} setTheme={setTheme} />
       <main id="site-main" tabIndex={-1} className={cn("site-main", route.page === "home" && "site-main-scroll")}>
-        {route.page === "home" ? <Landing theme={theme} setTheme={setTheme} /> : route.page === "play" ? <Playground shared={route.shared} badLink={route.badLink} /> : <GalleryPage subPath={route.subPath} brand={false} />}
+        <PageLoad page={route.page}>
+          <Suspense fallback={null}>
+            {route.page === "home" ? <Landing theme={theme} setTheme={setTheme} /> : route.page === "play" ? <Playground shared={route.shared} badLink={route.badLink} /> : <GalleryRoute name={route.name} />}
+          </Suspense>
+        </PageLoad>
       </main>
       <Toasts />
     </div>

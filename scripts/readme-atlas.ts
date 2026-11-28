@@ -24,13 +24,28 @@ const HIGHLIGHTS: [string, string][] = [
 ];
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-/** The summary's first sentence; a long one ends at its first semicolon. A colon stays, so "A test run: counts, failures first" keeps what follows it. */
-const firstSentence = (s: string) => {
-  const m = /^(.+?\.)(\s|$)/.exec(s);
-  let out = m ? m[1] : s;
-  if (out.length > 150 && out.includes(";")) out = `${out.slice(0, out.indexOf(";"))}.`;
-  return out;
-};
+/**
+ * The summary's first sentence; a long one ends at its first semicolon. Only punctuation outside
+ * parentheses counts, so "(CSV, JSON, SQL; 10,000+ rows)" and "(, and . keys)" stay whole. A colon
+ * stays, so "A test run: counts, failures first" keeps what follows it.
+ */
+export function firstSentence(s: string): string {
+  let depth = 0;
+  let end = s.length;
+  let semicolon = -1;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "(") depth++;
+    else if (c === ")") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && c === ";" && semicolon < 0) semicolon = i;
+    else if (depth === 0 && c === "." && (i + 1 === s.length || /\s/.test(s[i + 1]))) {
+      end = i + 1;
+      break;
+    }
+  }
+  const out = s.slice(0, end);
+  return out.length > 150 && semicolon >= 0 && semicolon < end ? `${s.slice(0, semicolon)}.` : out;
+}
 
 function tile(name: string, moment?: string): string {
   const c = CATALOG.find((x) => x.name === name);
@@ -52,13 +67,14 @@ function grid(names: (string | [string, string])[]): string {
   return `<table>\n${rows.join("\n")}\n</table>`;
 }
 
-const parts: string[] = [];
-parts.push(`### The right card for the moment\n\n${grid(HIGHLIGHTS)}\n`);
-parts.push(`### Every component, by family\n\nOpen a family to see each card as it renders in bb. Every picture links to its live page in the [playground](${PLAYGROUND}), with its code and every prop.\n`);
-for (const g of GROUPS) {
-  const names = CATALOG.filter((c) => c.group === g).map((c) => c.name);
-  if (!names.length) continue;
-  parts.push(`<details>\n<summary><b>${g}</b> · ${names.length} ${names.length === 1 ? "component" : "components"}: ${names.join(", ")}</summary>\n<br>\n\n${grid(names)}\n\n</details>\n`);
+function writeAtlas() {
+  const parts: string[] = [];
+  parts.push(`### The right card for the moment\n\n${grid(HIGHLIGHTS)}\n`);
+  parts.push(`### Every component, by family\n\nOpen a family to see each card as it renders in bb. Every picture links to its live page in the [playground](${PLAYGROUND}), with its code and every prop.\n`);
+  for (const g of GROUPS) {
+    const names = CATALOG.filter((c) => c.group === g).map((c) => c.name);
+    if (!names.length) continue;
+    parts.push(`<details>\n<summary><b>${g}</b> · ${names.length} ${names.length === 1 ? "component" : "components"}: ${names.join(", ")}</summary>\n<br>\n\n${grid(names)}\n\n</details>\n`);
 }
 
 const atlas = parts.join("\n");
@@ -69,3 +85,6 @@ const end = "<!-- atlas:end -->";
 if (!readme.includes(start) || !readme.includes(end)) throw new Error("README.md has no atlas markers");
 writeFileSync(readmePath, `${readme.slice(0, readme.indexOf(start) + start.length)}\n\n${atlas}\n${readme.slice(readme.indexOf(end))}`);
 console.log(`atlas: ${CATALOG.length} components in ${GROUPS.length} groups`);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) writeAtlas();

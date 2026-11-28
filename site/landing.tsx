@@ -7,22 +7,10 @@ import { IrisBlock } from "../ui/block";
 import { IrisMark } from "../ui/brand";
 import { Glyph } from "../ui/views/kit";
 import { CodeView } from "./editor";
+import { ESTIMATE } from "./examples";
+import { rovingKeys } from "./roving";
 import { INSTALL, REPO, copyInstall, playLink } from "./share";
 import { THEMES, type ThemeName } from "./themes";
-
-export const ESTIMATE = `<state seats={10} plan="Pro" />
-<let price={(plan == "Pro" ? 29 : 12) * seats} />
-<Card title="Estimate" icon="calculator">
-  <Row>
-    <Segmented bind="plan" options={["Basic", "Pro"]} />
-    <Slider bind="seats" min={1} max={50} label="Seats" />
-  </Row>
-  <Row>
-    <Metric label="Per month" value={price} format="usd" />
-    <Metric label="Per year" value={price * 12 * 0.85}
-            format="usd" note="15% off yearly" />
-  </Row>
-</Card>`;
 
 const LIVE = `<let u={load("bb:usage")} />
 <let m={load("bb:machines")} />
@@ -64,6 +52,7 @@ const MOMENTS: { label: string; icon: string; name: string; line: string }[] = [
 ];
 
 const BB_SOURCE_NAMES = BB_SOURCES.map((s) => `bb:${s.name}`);
+const THEME_NAMES = Object.keys(THEMES) as ThemeName[];
 
 const byName = (n: string) => CATALOG.find((c) => c.name === n);
 
@@ -92,15 +81,25 @@ function Moments() {
   const spec = byName(m.name);
   return (
     <div className="site-moments">
-      <div className="site-moments-tabs" role="tablist" aria-label="Moments">
+      <div className="site-moments-tabs" role="tablist" aria-label="Moments" onKeyDown={rovingKeys(at, MOMENTS.length, setAt)}>
         {MOMENTS.map((x, k) => (
-          <button key={x.name} type="button" role="tab" aria-selected={k === at} className="site-moment" onClick={() => setAt(k)}>
+          <button
+            key={x.name}
+            id={`site-moment-${k}`}
+            type="button"
+            role="tab"
+            aria-selected={k === at}
+            aria-controls="site-moment-panel"
+            tabIndex={k === at ? 0 : -1}
+            className="site-moment"
+            onClick={() => setAt(k)}
+          >
             <Glyph name={x.icon} size={16} />
             <span>{x.label}</span>
           </button>
         ))}
       </div>
-      <div className="site-moments-stage" role="tabpanel">
+      <div className="site-moments-stage" role="tabpanel" id="site-moment-panel" aria-labelledby={`site-moment-${at}`}>
         <div className="site-moments-caption">
           <p>
             <b>{m.name}</b> {m.line}
@@ -128,7 +127,7 @@ function SectionHead({ id, kicker, title, children }: { id: string; kicker: stri
   );
 }
 
-/** The recorded demo: plays muted on a loop, or waits for a click when the visitor prefers less motion. */
+/** The recorded demo: plays muted on a loop, or waits for a click (and downloads nothing until then) when the visitor prefers less motion. */
 function DemoVideo() {
   const calm = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   return (
@@ -142,7 +141,7 @@ function DemoVideo() {
       muted
       loop
       playsInline
-      preload="auto"
+      preload={calm ? "none" : "metadata"}
       aria-label="A bb thread where an agent answers with Iris cards: the person hovers a latency chart, drags a what-if slider, and tunes the weights of a decision until the ranking changes"
     />
   );
@@ -241,9 +240,9 @@ export function Landing({ theme, setTheme }: { theme: ThemeName; setTheme: (t: T
             <SectionHead id="theme-title" kicker="Your theme" title="Every card wears your theme.">
               Colors come only from your bb theme: the accent is its primary, tones use its success, warning and danger colors, and nothing carries a palette of its own. Pick one and the whole page follows.
             </SectionHead>
-            <div className="site-themes" role="radiogroup" aria-label="Theme">
-              {(Object.keys(THEMES) as ThemeName[]).map((t) => (
-                <button key={t} type="button" role="radio" aria-checked={t === theme} className="site-theme" onClick={() => setTheme(t)}>
+            <div className="site-themes" role="radiogroup" aria-label="Theme" onKeyDown={rovingKeys(THEME_NAMES.indexOf(theme), THEME_NAMES.length, (k) => setTheme(THEME_NAMES[k]))}>
+              {THEME_NAMES.map((t) => (
+                <button key={t} type="button" role="radio" aria-checked={t === theme} tabIndex={t === theme ? 0 : -1} className="site-theme" onClick={() => setTheme(t)}>
                   <span className="site-swatch" style={{ background: THEMES[t].swatch[0] }}>
                     <span style={{ background: THEMES[t].swatch[1] }} />
                   </span>
