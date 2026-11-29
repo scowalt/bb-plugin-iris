@@ -1,4 +1,4 @@
-// The on-demand frontend chunks in dist/chunks (committed), each on its own exact route. Nothing
+// The on-demand frontend chunks in dist/lazy (committed), each on its own exact route. Nothing
 // is read at startup but the manifest: a chunk is read the first time a client asks for it, kept
 // in a small cache, and compressed then if its .br or .gz file isn't there.
 import { existsSync, readFileSync } from "node:fs";
@@ -33,11 +33,11 @@ const PACKED = new Set(["png", "webp", "jpg", "woff2", "woff", "mp4"]);
 
 export const chunkType = (name: string): string => TYPES[/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ""] ?? "application/octet-stream";
 
-/** Where the chunks are: dist/chunks next to the plugin, or chunks/ in a build that put them there. */
+/** Where the chunks are: dist/lazy next to the plugin, or dist/chunks or chunks/ in an older layout. */
 export function chunkDir(here: string = import.meta.dirname ?? path.dirname(fileURLToPath(import.meta.url))): string | undefined {
   // This file lives in server/: the plugin root is one up.
   const roots = [path.resolve(here, ".."), here];
-  for (const root of roots) for (const d of [path.join(root, "dist", "chunks"), path.join(root, "chunks")]) if (existsSync(path.join(d, "manifest.json"))) return d;
+  for (const root of roots) for (const d of [path.join(root, "dist", "lazy"), path.join(root, "dist", "chunks"), path.join(root, "chunks")]) if (existsSync(path.join(d, "manifest.json"))) return d;
   return undefined;
 }
 
@@ -141,7 +141,7 @@ export function pickEncoding(acceptEncoding: string): Encoding {
 
 export function serveChunks(bb: BbPluginApi, dir: string | undefined = chunkDir()) {
   if (!dir) {
-    bb.log.warn("no dist/chunks/manifest.json: run node scripts/build-chunks.mjs");
+    bb.log.warn("no dist/lazy/manifest.json: run node scripts/build-chunks.mjs");
   } else {
     // Only the manifest is read now; every chunk waits for its first request.
     const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")) as { files: Record<string, number> };

@@ -116,10 +116,10 @@ let compiler: Promise<(source: string) => Compiled> | null = null;
 /** Compiles an iris-react module with the committed chunk the frontend loads, as iris_check does. Nothing is run. */
 export async function compileReact(source: string): Promise<Compiled> {
   compiler ??= (async () => {
-    const dir = path.join(here, "..", "dist", "chunks");
+    const dir = path.join(here, "..", "dist", "lazy");
     const manifest = JSON.parse(readFileSync(path.join(dir, "manifest.json"), "utf8")) as { entries: Record<string, string> };
     const file = manifest.entries["react-app"];
-    if (!file) throw new Error("the iris-react compiler is missing from dist/chunks");
+    if (!file) throw new Error("the iris-react compiler is missing from dist/lazy");
     const chunk = (await import(pathToFileURL(path.join(dir, file)).href)) as { compileApp(s: string): Compiled };
     return (s: string) => chunk.compileApp(s);
   })();

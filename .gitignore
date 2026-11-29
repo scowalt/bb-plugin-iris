@@ -1,5 +1,5 @@
 dist/*
-!dist/chunks/
+!dist/lazy/
 node_modules/
 .DS_Store
 

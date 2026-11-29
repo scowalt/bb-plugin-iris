@@ -3,9 +3,9 @@
 //   1. The component count: README.md (its headline and each family's list) and the built site
 //      (site-dist/index.html) match CATALOG.
 //   2. The atlas: every component has a dark and a light shot in docs/atlas/, and none is left over.
-//   3. Chunks: every file dist/chunks/manifest.json lists exists, and every entry build-chunks.mjs
+//   3. Chunks: every file dist/lazy/manifest.json lists exists, and every entry build-chunks.mjs
 //      builds is in it. With --check-chunks it rebuilds the chunks and fails when the manifest
-//      changed (stale dist/chunks); it refuses to run over uncommitted chunk changes.
+//      changed (stale dist/lazy); it refuses to run over uncommitted chunk changes.
 //   4. Dependencies: every direct dependency in package.json is used, and every package the
 //      plugin's own source imports is declared.
 //
@@ -61,31 +61,31 @@ for (const theme of ["dark", "light"]) {
 }
 
 // ---------- 3. chunks ----------
-const manifestPath = path.join("dist", "chunks", "manifest.json");
+const manifestPath = path.join("dist", "lazy", "manifest.json");
 function checkManifest() {
   const manifest = JSON.parse(read(manifestPath));
   for (const [file, bytes] of Object.entries(manifest.files ?? {})) {
-    const p = path.join(root, "dist", "chunks", file);
-    if (!existsSync(p)) problems.push(`dist/chunks/${file} is in the manifest but missing`);
-    else if (readFileSync(p).length !== bytes) problems.push(`dist/chunks/${file} is ${readFileSync(p).length} bytes; the manifest says ${bytes}`);
+    const p = path.join(root, "dist", "lazy", file);
+    if (!existsSync(p)) problems.push(`dist/lazy/${file} is in the manifest but missing`);
+    else if (readFileSync(p).length !== bytes) problems.push(`dist/lazy/${file} is ${readFileSync(p).length} bytes; the manifest says ${bytes}`);
   }
-  for (const group of ["entries", "styles", "samples"]) for (const [name, file] of Object.entries(manifest[group] ?? {})) if (!(file in (manifest.files ?? {}))) problems.push(`dist/chunks manifest ${group}.${name} names ${file}, which it doesn't list`);
+  for (const group of ["entries", "styles", "samples"]) for (const [name, file] of Object.entries(manifest[group] ?? {})) if (!(file in (manifest.files ?? {}))) problems.push(`dist/lazy manifest ${group}.${name} names ${file}, which it doesn't list`);
   const entries = /const ENTRIES = (\{[^\n]*\});/.exec(read("scripts/build-chunks.mjs"))?.[1];
   const names = entries ? [...entries.matchAll(/(?:"([^"]+)"|([\w-]+)):\s*"/g)].map((m) => m[1] ?? m[2]) : [];
   if (!names.length) problems.push("couldn't read ENTRIES from scripts/build-chunks.mjs");
-  for (const n of names) if (!manifest.entries?.[n]) problems.push(`dist/chunks has no "${n}" entry; scripts/build-chunks.mjs builds one (run node scripts/build-chunks.mjs)`);
+  for (const n of names) if (!manifest.entries?.[n]) problems.push(`dist/lazy has no "${n}" entry; scripts/build-chunks.mjs builds one (run node scripts/build-chunks.mjs)`);
 }
 checkManifest();
 if (args.has("--check-chunks")) {
-  if (git("status", "--porcelain", "--", "dist/chunks").trim()) problems.push("dist/chunks has uncommitted changes; commit or restore them before --check-chunks");
+  if (git("status", "--porcelain", "--", "dist/lazy").trim()) problems.push("dist/lazy has uncommitted changes; commit or restore them before --check-chunks");
   else {
     execFileSync(process.execPath, [path.join(root, "scripts", "build-chunks.mjs")], { cwd: root, stdio: "ignore" });
     // The manifest names every file by its content hash and size, so it changes exactly when a chunk does.
     const diff = git("diff", "--stat", "--", manifestPath).trim();
     if (diff) {
-      problems.push(`dist/chunks is stale: rebuilding changed ${manifestPath}; commit the rebuilt chunks`);
+      problems.push(`dist/lazy is stale: rebuilding changed ${manifestPath}; commit the rebuilt chunks`);
       notes.push(git("diff", "--", manifestPath).split("\n").filter((l) => /^[+-]\s/.test(l)).slice(0, 20).join("\n"));
-    } else notes.push("dist/chunks matches a fresh build");
+    } else notes.push("dist/lazy matches a fresh build");
     checkManifest();
   }
 }

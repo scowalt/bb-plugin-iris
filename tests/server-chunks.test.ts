@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { brotliCompressSync, brotliDecompressSync, gunzipSync } from "node:zlib";
@@ -42,8 +42,25 @@ describe("chunk types", () => {
     expect(pickEncoding("gzip;q=0, br;q=0.5")).toBe("br");
     expect(pickEncoding("x-br, notgzip")).toBeNull();
   });
-  it("finds the committed dist/chunks from the server folder", () => {
-    expect(chunkDir()).toMatch(/dist[/\\]chunks$/);
+  it("finds the committed dist/lazy from the server folder", () => {
+    expect(chunkDir()).toMatch(/dist[/\\]lazy$/);
+  });
+  it("prefers dist/lazy over dist/chunks when both exist and falls back to dist/chunks", () => {
+    const tmp = mkdtempSync(path.join(tmpdir(), "iris-chunkdir-"));
+    try {
+      const serverDir = path.join(tmp, "server");
+      const lazyDir = path.join(tmp, "dist", "lazy");
+      const legacyDir = path.join(tmp, "dist", "chunks");
+      mkdirSync(serverDir, { recursive: true });
+      mkdirSync(legacyDir, { recursive: true });
+      writeFileSync(path.join(legacyDir, "manifest.json"), "{}");
+      expect(chunkDir(serverDir)).toBe(legacyDir);
+      mkdirSync(lazyDir, { recursive: true });
+      writeFileSync(path.join(lazyDir, "manifest.json"), "{}");
+      expect(chunkDir(serverDir)).toBe(lazyDir);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
 

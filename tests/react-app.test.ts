@@ -10,8 +10,8 @@ const root = path.resolve(import.meta.dirname, "..");
 type Chunk = { compileApp(s: string): { ok: true; code: string } | { ok: false; problems: { message: string; line?: number }[] } };
 type Runtime = { runtime: string; css: string };
 async function load<T>(name: string): Promise<T> {
-  const manifest = JSON.parse(readFileSync(path.join(root, "dist/chunks/manifest.json"), "utf8")) as { entries: Record<string, string> };
-  return import(pathToFileURL(path.join(root, "dist/chunks", manifest.entries[name])).href);
+  const manifest = JSON.parse(readFileSync(path.join(root, "dist/lazy/manifest.json"), "utf8")) as { entries: Record<string, string> };
+  return import(pathToFileURL(path.join(root, "dist/lazy", manifest.entries[name])).href);
 }
 /** The compiler, as the server's iris_check loads it. */
 const chunk = () => load<Chunk>("react-app");
@@ -96,8 +96,8 @@ describe("app documents", () => {
   it("keeps the compiler free of the browser runtime and the kit's docs", async () => {
     const compiler = (await chunk()) as Chunk & Partial<Runtime>;
     expect(compiler.runtime).toBeUndefined();
-    const manifest = JSON.parse(readFileSync(path.join(root, "dist/chunks/manifest.json"), "utf8")) as { entries: Record<string, string> };
-    const text = readFileSync(path.join(root, "dist/chunks", manifest.entries["react-app"]), "utf8");
+    const manifest = JSON.parse(readFileSync(path.join(root, "dist/lazy/manifest.json"), "utf8")) as { entries: Record<string, string> };
+    const text = readFileSync(path.join(root, "dist/lazy", manifest.entries["react-app"]), "utf8");
     // A kit example (docs) would carry this sentence; the frame runtime carries React's.
     expect(text).not.toContain("is saved with the card");
     expect(text).not.toMatch(/react\.production|__SECRET_INTERNALS|createRoot/);

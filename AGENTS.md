@@ -7,7 +7,7 @@ A public, generic bb plugin: agents write ```iris blocks and bb draws them as li
 - Demos, screenshots and live checks run in a dev bb with its own data dir and ports. Never drive, reload or screenshot the owner's own bb.
 - Stage explicit paths. No `git add -A` or `git add .`.
 - Copy is US English, with no em dashes and no exclamation marks.
-- `dist/chunks` is committed. Rebuild it with `node scripts/build-chunks.mjs` whenever `chunks/`, `core/` or `ui/chunk-api.ts` change. Chunks import UI only through `@iris/ui`.
+- `dist/lazy` is committed. Rebuild it with `node scripts/build-chunks.mjs` whenever `chunks/`, `core/` or `ui/chunk-api.ts` change. Chunks import UI only through `@iris/ui`.
 - `site/css/iris.css` is captured from a running bb. After adding Tailwind classes, reload Iris in the dev bb and run `scripts/capture-site-css.mjs` against it.
 
 ## Every change ships (owner, 2026-11-05)

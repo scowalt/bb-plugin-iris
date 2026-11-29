@@ -43,7 +43,7 @@ const appJs = Object.entries(app.metafile.outputs).find(([, o]) => o.entryPoint 
 if (!appJs) throw new Error("esbuild wrote no app entry");
 
 // The plugin's own chunks load at runtime; the .gz and .br copies are for bb's server, not GitHub Pages.
-await cp(join(root, "dist", "chunks"), join(out, "c"), { recursive: true, filter: (src) => !/\.(gz|br)$/.test(src) });
+await cp(join(root, "dist", "lazy"), join(out, "c"), { recursive: true, filter: (src) => !/\.(gz|br)$/.test(src) });
 const css = (name) => readFile(join(root, "site", "css", name), "utf8");
 /** Minified and content-hashed; returns the file name index.html links. */
 async function stylesheet(name, text) {

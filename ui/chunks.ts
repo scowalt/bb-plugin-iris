@@ -9,7 +9,7 @@
 import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import * as sdk from "@get-bb/plugin-sdk/app";
-import manifest from "../dist/chunks/manifest.json";
+import manifest from "../dist/lazy/manifest.json";
 import { CHUNK_API } from "./chunk-api";
 
 declare const __BB_PLUGIN_ID__: string | undefined;

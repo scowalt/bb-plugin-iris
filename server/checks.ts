@@ -63,7 +63,7 @@ export function createChecks(deps: {
   /** iris-react apps compile with the same chunk the frontend loads; nothing is run. */
   async function checkReact(source: string): Promise<CheckOutcome> {
     const chunk = await reactCompiler().catch(() => null);
-    if (!chunk) return { ok: false, text: "Error: the iris-react compiler is missing (dist/chunks)" };
+    if (!chunk) return { ok: false, text: "Error: the iris-react compiler is missing (dist/lazy)" };
     const result = chunk.compileApp(source);
     if (result.ok) {
       const used = [...new Set([...result.code.matchAll(/\b_iris\.([A-Za-z]\w*)/g)].map((m) => m[1]))];

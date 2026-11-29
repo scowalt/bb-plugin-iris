@@ -702,7 +702,7 @@ Change one with `bb plugin config iris set <key> <value>`, then `bb plugin reloa
 npm install
 npm test                          # engine, catalog, reports, prompt size
 npx tsc --noEmit
-node scripts/build-chunks.mjs     # when a chunk changes; commit dist/chunks/
+node scripts/build-chunks.mjs     # when a chunk changes; commit dist/lazy/
 node scripts/brand.mjs            # regenerates the icon and logos
 bb plugin install . && bb plugin dev
 ```

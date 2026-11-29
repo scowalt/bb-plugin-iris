@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Builds on-demand chunks into dist/chunks/ with a manifest. Run before
-// `bb plugin build` whenever a chunk changes, and commit dist/chunks/: git
-// installs never run this script. Chunks live in dist/ because bb's Tailwind
-// scan skips it (chunk sources in chunks/ are scanned, so their utility
-// classes land in the main app.css).
+// Builds on-demand chunks into dist/lazy/ with a manifest. Run before
+// `bb plugin build` whenever a chunk changes, and commit dist/lazy/: git
+// installs never run this script. Chunks live in dist/lazy/ (not dist/chunks/,
+// which bb plugin build owns) so bb's Tailwind scan skips them (chunk sources
+// in chunks/ are scanned, so their utility classes land in the main app.css).
 //
 // Each entry is built on its own, with code splitting, so a dynamic import()
 // becomes its own file (Scene's glTF loader) and editing one chunk re-hashes only
@@ -18,7 +18,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const outdir = join(root, "dist", "chunks");
+const outdir = join(root, "dist", "lazy");
 const ENTRIES = { icons: "chunks/icons.ts", "react-app": "chunks/react-app.ts", "react-runtime": "chunks/react-runtime.ts", gallery: "chunks/gallery.tsx", katex: "chunks/katex.ts", "graph-view": "chunks/graph-view.tsx", "math-view": "chunks/math-view.tsx", datagrid: "chunks/datagrid.tsx", evidence: "chunks/evidence.tsx", "media-design": "chunks/media-design.tsx", live: "chunks/live.tsx", livecards: "chunks/livecards.tsx", play: "chunks/play.tsx", scene: "chunks/scene.tsx", sheet: "chunks/sheet.tsx", inspect: "chunks/inspect.tsx", codework: "chunks/codework.tsx", board: "chunks/board.tsx", l10n: "chunks/strings.tsx", assets: "chunks/assets.tsx", pdf: "chunks/pdf.tsx", tools: "chunks/tools.tsx", interact: "chunks/interact.tsx", track: "chunks/track.tsx", compare: "chunks/compare.tsx", snapshot: "chunks/snapshot.ts", review: "chunks/review.tsx", "geo-world": "assets/geo/world.json", "geo-us": "assets/geo/us.json", "pdf-worker": "node_modules/pdfjs-dist/build/pdf.worker.min.mjs", agents: "chunks/agents.tsx", debug: "chunks/debug.tsx", craft: "chunks/craft.tsx" };
 
 // The slim runtime catalog (names, aliases, children kinds, coerced props),
