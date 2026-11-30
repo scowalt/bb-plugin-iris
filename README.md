@@ -638,7 +638,7 @@ Agents get these tools, and the same checks run from a shell. `iris_examples(["R
 | `iris_check` | Validates a block, reads its files, moves every input to its extremes, and returns an outline of what the person will see; an iris-react module is compiled and its imports checked |
 | `iris_docs` | Every prop and an example for the named components |
 | `iris_examples` | Working examples for whole component families, and recipes (`["Recipes"]`) |
-| `iris_ask` | A waiting picker written in Iris markup, an iris-react app or HTML; the answer comes back as JSON |
+| `iris_ask` | A waiting picker written in Iris markup, an iris-react app or HTML; the answer comes back as JSON. Forms and plain choices use Iris markup; iris-react and HTML are only for custom visuals, and a page that is only a form is refused |
 | `iris_pin`, `iris_unpin`, `iris_pins` | Pin a card (or a file holding one) beside the conversation, unpin, list |
 | `iris_cards`, `iris_card_set` | Read what the person set in the thread's cards, and set a card's inputs |
 
