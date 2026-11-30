@@ -29,8 +29,8 @@ export const ASK_PARAMETERS = {
   properties: {
     title: { type: "string", description: "Question" },
     source: { type: "string", description: "Iris markup" },
-    html: { type: "string", description: "HTML page" },
-    react: { type: "string", description: "iris-react TSX" },
+    html: { type: "string", description: "HTML page, custom visuals only" },
+    react: { type: "string", description: "iris-react TSX, custom visuals only" },
     timeoutMinutes: { type: "integer", description: "Minutes, default: the Ask timeout setting" },
   },
   required: ["title"],

@@ -3,6 +3,7 @@
 // with zod itself: bounds live in the zod schema, not repeated in the JSON one. bb never converts a
 // zod schema from this plugin inside its own long-running process, where zod's shared global
 // registry can outlive a broken plugin generation and fail reloads.
+import { FORM_PAGE_ERROR, isFormOnlyPage } from "../core/form-page";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { ASK_DESCRIPTION, ASK_PARAMETERS, askLabels, askTimeoutMs } from "../core/ask";
@@ -132,6 +133,7 @@ export function registerTools(bb: BbPluginApi, deps: { stance: Stance; rollout: 
         const report = check(source, { load: pendingLoad });
         if (!report.ok) return text(`The picker has errors; fix them and ask again.\n${formatReport(report)}`, true);
       }
+      if (html && isFormOnlyPage(html)) return text(FORM_PAGE_ERROR, true);
       if (react) {
         const r = await checks.checkReact(react);
         if (!r.ok) return text(`The picker app has errors; fix them and ask again.\n${r.text}`, true);
