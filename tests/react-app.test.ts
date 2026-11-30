@@ -120,3 +120,17 @@ describe("import scan on hostile input", () => {
     ]);
   });
 });
+
+describe("html page base styles", () => {
+  const doc = buildHtmlDoc("<style>button{background:red}</style><form><button>Submit</button></form>", ":root{--primary:blue}", {});
+  it("puts bb's look for plain elements in a low layer ahead of the page", () => {
+    const base = doc.indexOf("@layer iris-base{");
+    expect(base).toBeGreaterThan(doc.indexOf('id="iris-theme"'));
+    expect(base).toBeLessThan(doc.indexOf("button{background:red}"));
+    for (const rule of ["font-family:var(--font-sans", "accent-color:var(--primary)", "background:var(--primary)", ":focus-visible", "border:1px solid var(--border)"]) expect(doc).toContain(rule);
+  });
+  it("keeps every base rule at zero specificity, so the page's own CSS wins", () => {
+    const layer = /@layer iris-base\{([\s\S]*?)\n\}/.exec(doc)![1];
+    for (const line of layer.trim().split("\n")) expect(line.startsWith(":where(")).toBe(true);
+  });
+});

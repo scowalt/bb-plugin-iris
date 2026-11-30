@@ -101,9 +101,38 @@ export function head(theme: string, storage: Record<string, string>, kind: AppKi
   return `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width,initial-scale=1"><style id="iris-theme">${theme}</style><style>${css}</style>${BRIDGE(storage, kind, nonce)}`;
 }
 
+/**
+ * bb's look for a page's plain elements, so a page with no CSS of its own still matches the card.
+ * It sits in a layer, and unlayered styles beat every layer, so any CSS the page writes wins; :where()
+ * keeps each rule at zero specificity inside the layer as well.
+ */
+export const BASE_CSS = `@layer iris-base{
+:where(html,body){margin:0;background:transparent;color:var(--foreground);font-family:var(--font-sans,system-ui,sans-serif);font-size:14px;line-height:1.5}
+:where(h1,h2,h3,h4){line-height:1.25;margin:0 0 .5em}
+:where(p,ul,ol){margin:0 0 .75em}
+:where(a){color:var(--primary)}
+:where(label){display:inline-flex;align-items:center;gap:.4em;cursor:pointer}
+:where(label:has(+ textarea,+ input:not([type=radio],[type=checkbox]),+ select)){display:block;margin-bottom:.3em;font-weight:500}
+:where(form,fieldset)>:where(*+*){margin-top:.6em}
+:where(fieldset){border:1px solid var(--border);border-radius:var(--radius,8px);padding:.6em .9em .8em;margin:0}
+:where(legend){padding:0 .3em;font-weight:500}
+:where(input,textarea,select,button){font:inherit;color:inherit;letter-spacing:inherit}
+:where(input:not([type=radio],[type=checkbox],[type=range],[type=color],[type=file],[type=submit],[type=button],[type=reset]),textarea,select){box-sizing:border-box;background:var(--input,var(--background));color:var(--foreground);border:1px solid var(--border);border-radius:calc(var(--radius,8px) - 2px);padding:.4em .6em;outline:none}
+:where(textarea){display:block;width:100%;min-height:4.5em;resize:vertical;font-family:inherit}
+:where(input,textarea,select):where(:focus-visible){border-color:var(--ring,var(--primary));box-shadow:0 0 0 2px color-mix(in srgb,var(--ring,var(--primary)) 35%,transparent)}
+:where(input[type=radio],input[type=checkbox],input[type=range],progress){accent-color:var(--primary)}
+:where(input[type=radio],input[type=checkbox]){margin:0;width:1em;height:1em}
+:where(button,input[type=submit],input[type=button],input[type=reset]){cursor:pointer;background:var(--primary);color:var(--primary-foreground);border:1px solid transparent;border-radius:calc(var(--radius,8px) - 2px);padding:.45em 1em;font-weight:500;line-height:1.25}
+:where(button,input[type=submit],input[type=button],input[type=reset]):where(:hover){filter:brightness(1.1)}
+:where(button,input[type=submit],input[type=button],input[type=reset]):where(:focus-visible){outline:2px solid var(--ring,var(--primary));outline-offset:2px}
+:where(button,input,textarea,select):where(:disabled){opacity:.5;cursor:not-allowed}
+:where(hr){border:0;border-top:1px solid var(--border)}
+:where(code,pre,kbd){font-family:var(--font-mono,ui-monospace,monospace)}
+}`;
+
 /** `nonce` ties the bridge's port to this document; the parent accepts only a port that carries it. */
 export function buildHtmlDoc(source: string, theme: string, storage: Record<string, string>, nonce = ""): string {
-  const css = "html,body{margin:0;background:transparent;color:var(--foreground);font-family:var(--font-sans,system-ui,sans-serif);font-size:14px}";
+  const css = BASE_CSS;
   // The parser folds the page's later <html> and <head> tags into this document.
   return `<!doctype html><html><head>${head(theme, storage, "html", css, nonce)}</head>${source.replace(/^\s*<!doctype[^>]*>/i, "")}`;
 }
