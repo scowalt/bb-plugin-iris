@@ -187,7 +187,8 @@ export function createPins(deps: { bb: BbPluginApi; files: Files; checks: Checks
   async function openThreads(ids: string[], strict = false): Promise<Map<string, { title: string; projectId: string | null }>> {
     const out = new Map<string, { title: string; projectId: string | null }>();
     for (let i = 0; i < ids.length; i += 200) {
-      const call = bb.sdk.threads.list({ threadIds: ids.slice(i, i + 200), includeHidden: true });
+      const batch = ids.slice(i, i + 200);
+      const call = bb.sdk.threads.list({ threadIds: batch, includeHidden: true, limit: batch.length });
       const rows = strict ? await call : await call.catch(() => []);
       for (const row of rows) {
         if (row.archivedAt !== null || row.deletedAt !== null) continue;
@@ -227,7 +228,7 @@ export function createPins(deps: { bb: BbPluginApi; files: Files; checks: Checks
       {
         index: alertIndex,
         seedAllPins: seedAlertingPins,
-        listThreads: (threadIds) => bb.sdk.threads.list({ threadIds, includeHidden: true }),
+        listThreads: (threadIds) => bb.sdk.threads.list({ threadIds, includeHidden: true, limit: Math.max(1, threadIds.length) }),
         checkThread: checkThreadAlerts,
         concurrency: ALERT_CONCURRENCY,
         onError: (threadId, e) => bb.log.warn(`pin alerts for ${threadId}: ${e instanceof Error ? e.message : String(e)}`),

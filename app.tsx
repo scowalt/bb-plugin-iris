@@ -9,7 +9,7 @@ import { AppFrame } from "./ui/app-frame";
 import { IrisBlock } from "./ui/block";
 import { GalleryPage } from "./ui/gallery";
 import { FileCardDirective } from "./ui/file-card";
-import { PinnedChip, PinnedChipDetails, PinnedHome, PinnedInfoSection, PinnedSection, usePinnedChipVisible } from "./ui/pins";
+import { PinnedCardSection, PinnedChip, PinnedChipCardPart, PinnedChipDetails, PinnedHome, PinnedInfoSection, usePinnedChipVisible } from "./ui/pins";
 import { Glyph } from "./ui/views/kit";
 import { PinAlertOverlay } from "./ui/pin-alerts";
 import { surfaceBehind } from "./ui/surface";
@@ -127,10 +127,17 @@ export default definePluginApp((app) => {
     component: ({ threadId, params }) => <CardTab threadId={threadId} params={params} />,
   });
   // A pinned card shows in the thread context card where bb has it on, and in the thread's Info tab everywhere.
-  app.slots.experimental_threadContextCardSection({ id: "iris-pinned", title: "Pinned cards", group: "iris", component: ({ threadId }) => <PinnedSection threadId={threadId} /> });
+  app.slots.experimental_threadContextCardSection({ id: "iris-pinned", group: "iris", component: ({ threadId }) => <PinnedCardSection threadId={threadId} /> });
   app.slots.experimental_threadInfoSection({ id: "iris-pinned-info", group: "iris", component: ({ threadId }) => <PinnedInfoSection threadId={threadId} /> });
   // "2 pinned" above the composer: a click opens the pinned cards right there (the phone's quickest way to them).
-  app.slots.experimental_threadContextSegment({ id: "iris-pinned-chip", title: "Pinned cards", group: "2_iris", summary: PinnedChip, details: PinnedChipDetails, useVisible: usePinnedChipVisible });
+  // bb shows the banner part only in panes without the context card, which holds the pins already.
+  app.slots.experimental_threadContextItem({
+    id: "iris-pinned-chip",
+    title: "Pinned cards",
+    group: "2_iris",
+    banner: { summary: PinnedChip, details: PinnedChipDetails, useVisible: usePinnedChipVisible },
+    card: { section: PinnedChipCardPart },
+  });
   // A pin's alert turning true: a toast in every open bb window, a desktop notification where allowed.
   app.slots.experimental_appOverlay({ id: "iris-pin-alerts", component: PinAlertOverlay });
   // bb's home page: every thread's pinned cards, live, newest first; a thread's title opens it.

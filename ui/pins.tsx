@@ -2,7 +2,7 @@
 // conversation (and its Info tab), so a dashboard (a build, a fleet, context use) stays in view and
 // keeps refreshing while the chat scrolls on. A pin holds a card, or follows a file the agent
 // rewrites. Pins follow the thread across devices.
-import { experimental_InfoSection as InfoSection, experimental_useThreadContextKind, useBbNavigate, useRpc, type ExperimentalThreadContextSegmentProps } from "@get-bb/plugin-sdk/app";
+import { experimental_InfoSection as InfoSection, useBbNavigate, useRpc, type ExperimentalThreadContextSegmentProps } from "@get-bb/plugin-sdk/app";
 import { useRef, useState, type MouseEvent } from "react";
 import { alertText, needsAttention, type Pin } from "../core/pins";
 import type { PinsContract } from "../shared/pins-rpc";
@@ -108,6 +108,17 @@ export function PinnedSection({ threadId }: { threadId: string }) {
   );
 }
 
+/** The context card's "Pinned cards" section; bb folds it from the label and remembers the fold under iris/iris-pinned. */
+export function PinnedCardSection({ threadId }: { threadId: string }) {
+  const pins = usePins(threadId);
+  if (!pins?.length) return null;
+  return (
+    <InfoSection label="Pinned cards">
+      <PinnedSection threadId={threadId} />
+    </InfoSection>
+  );
+}
+
 /** The same pinned cards in the thread's Info tab, for bb setups without the context card. */
 export function PinnedInfoSection({ threadId }: { threadId: string }) {
   const pins = usePins(threadId);
@@ -204,9 +215,15 @@ export function PinnedChipDetails({ threadId, isExpanded }: ExperimentalThreadCo
   );
 }
 
-/** The chip shows only in threads with pins, and not in panes that show the context card, which holds the pins already. */
+/** The chip shows only in threads with pins. bb leaves it out of panes that show the context card, which holds the pins already (see PinnedChipCardPart). */
 export function usePinnedChipVisible({ threadId }: { threadId: string }): boolean {
-  const kind = experimental_useThreadContextKind();
-  const count = usePins(threadId)?.length ?? 0;
-  return kind !== "card" && count > 0;
+  return (usePins(threadId)?.length ?? 0) > 0;
+}
+
+/**
+ * The chip's card part draws nothing: the pins show in the card through their own "iris-pinned" section, which keeps
+ * its group and the person's saved fold state. Having a card part is what tells bb to leave the chip out of card panes.
+ */
+export function PinnedChipCardPart(): null {
+  return null;
 }

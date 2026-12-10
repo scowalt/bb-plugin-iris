@@ -130,6 +130,8 @@ const prOutput = z.record(z.string(), prRow);
 
 const MAX_SUBTHREADS = 200;
 const MAX_PROJECT_THREADS = 500;
+/** environments.list returns pages; the project's environments are read a page at a time until a short one. */
+const ENVIRONMENT_PAGE = 500;
 /**
  * How long a thread row and a checkout's git status are reused. A card opening several diffs, or
  * several project cards on one screen, asks bb once; a commit shows within a few seconds.
@@ -265,6 +267,16 @@ export function createProjectSource(bb: BbPluginApi, opts: { now?: () => number 
     return { ok: true as const, environmentId: env.environmentId, ...r };
   }
 
+  /** Every environment of the project, as environments.list gave before it took a page size. */
+  async function projectEnvironments(projectId: string) {
+    const all: Awaited<ReturnType<typeof sdk.environments.list>> = [];
+    for (let offset = 0; ; offset += ENVIRONMENT_PAGE) {
+      const page = await sdk.environments.list({ projectId, limit: ENVIRONMENT_PAGE, offset });
+      all.push(...page);
+      if (page.length < ENVIRONMENT_PAGE) return all;
+    }
+  }
+
   async function pullRequests(environmentIds: string[]) {
     if (!environmentIds.length) return {};
     return sdk.plugins.callRpc({ pluginId: "bb--github-pr-status", method: "pullRequests", input: { keys: environmentIds }, outputSchema: prOutput });
@@ -385,7 +397,7 @@ export function createProjectSource(bb: BbPluginApi, opts: { now?: () => number 
         if (!t.ok) return t;
         const { projectId, environmentId: currentId } = t.thread;
         const [envs, threads] = await Promise.all([
-          sdk.environments.list({ projectId }),
+          projectEnvironments(projectId),
           sdk.threads.list({ projectId, archived: false, limit: MAX_PROJECT_THREADS }),
         ]);
         const active = envs.filter((e) => e.status !== "destroyed" && e.lifecycle.phase === "active");
@@ -444,9 +456,9 @@ export function createProjectSource(bb: BbPluginApi, opts: { now?: () => number 
           const children = listed.filter((th) => th.deletedAt === null && th.projectId === own.thread.projectId);
           return { ok: true, mode: "subthreads", threads: sortThreads(children.slice(0, MAX_SUBTHREADS).map(threadInfo)), truncated: children.length > MAX_SUBTHREADS };
         }
-        const listed = await sdk.threads.list({ threadIds: ids, projectId: own.thread.projectId, includeHidden: true });
+        const listed = await sdk.threads.list({ threadIds: ids, projectId: own.thread.projectId, includeHidden: true, limit: Math.max(1, ids.length) });
         // An archived thread is still a thread worth showing; list it from the archive too.
-        const archived = listed.length < ids.length ? await sdk.threads.list({ threadIds: ids, projectId: own.thread.projectId, archived: true, includeHidden: true }).catch(() => []) : [];
+        const archived = listed.length < ids.length ? await sdk.threads.list({ threadIds: ids, projectId: own.thread.projectId, archived: true, includeHidden: true, limit: Math.max(1, ids.length) }).catch(() => []) : [];
         const found = new Map([...listed, ...archived].filter((th) => th.deletedAt === null).map((th) => [th.id, th]));
         const rows: ThreadRow[] = ids.map((id) => {
           const th = found.get(id);

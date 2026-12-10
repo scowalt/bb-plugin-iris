@@ -7,7 +7,7 @@
 
 <p align="center">
 <a href="https://github.com/vburojevic/bb-plugin-iris/releases/latest"><img src="https://img.shields.io/github/v/release/vburojevic/bb-plugin-iris?style=flat-square&label=release&color=57606a" alt="Latest release"></a>
-<a href="https://getbb.app"><img src="https://img.shields.io/badge/bb-0.48%2B-57606a?style=flat-square" alt="Needs bb 0.48 or later"></a>
+<a href="https://getbb.app"><img src="https://img.shields.io/badge/bb-0.51%2B-57606a?style=flat-square" alt="Needs bb 0.51 or later"></a>
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-57606a?style=flat-square" alt="Apache-2.0 license"></a>
 <a href="https://github.com/get-bb/marketplace"><img src="https://img.shields.io/badge/BB%20Community-marketplace-57606a?style=flat-square" alt="Listed in the BB Community marketplace"></a>
 </p>
@@ -36,7 +36,7 @@
 
 ## Install
 
-Iris is listed in the [BB Community marketplace](https://github.com/get-bb/marketplace), so bb installs it by name. On a Mac running bb 0.48 or later:
+Iris is listed in the [BB Community marketplace](https://github.com/get-bb/marketplace), so bb installs it by name. On a Mac running bb 0.51 or later:
 
 ```sh
 bb plugin install iris
