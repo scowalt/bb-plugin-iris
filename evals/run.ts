@@ -56,8 +56,15 @@ const RUNS = Math.max(1, Number(args.includes("--runs") ? args[args.indexOf("--r
  * holding only a copy of the login (no CLAUDE.md, settings, hooks, plugins or memory), run in this
  * repo as with --bare (it has no CLAUDE.md or .claude of its own). Inside a bb thread whose provider
  * the host manages, the host's variables would point it elsewhere ("Not logged in"), so they are
- * dropped. Without a login file it falls back to --bare, which needs an API key.
+ * dropped. Without a login file (macOS keeps the login in the Keychain) it runs on the normal login,
+ * isolated by flags instead of an empty config: --restricted ignores settings files (so hooks and
+ * plugins stay off) and already leaves the user's CLAUDE.md out (a plain run sees it, a restricted one
+ * does not), --disable-slash-commands drops skills, and the two CLAUDE_CODE_DISABLE_* variables make
+ * sure of CLAUDE.md and keep memory out. --bare would need an API key there, and --safe-mode also
+ * changes how agents answer (the gate fell from about 93 to 60 under it).
  */
+const KEYCHAIN_FLAGS = ["--restricted", "--disable-slash-commands"];
+const KEYCHAIN_ENV = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
 const LOGIN = path.join(os.homedir(), ".claude", ".credentials.json");
 let isolated: { config: string } | null | undefined;
 function isolation(): { config: string } | null {
@@ -86,6 +93,7 @@ function evalEnv(): NodeJS.ProcessEnv {
   for (const k of ["ANTHROPIC_BASE_URL", ...HOST_VARS]) delete env[k];
   const iso = isolation();
   if (iso) env.CLAUDE_CONFIG_DIR = iso.config;
+  else Object.assign(env, KEYCHAIN_ENV);
   return env;
 }
 
@@ -105,7 +113,7 @@ function claude(prompt: string, system: string, timeoutMs = 300_000, tools: { lo
     // Built-in tools off; the agent gets only Iris's own tools, the judge none.
     const iris = tools ? ["--mcp-config", mcpConfig(tools.log, tools.fixtures), "--allowedTools", IRIS_TOOLS] : [];
     const iso = POOLED ? null : isolation();
-    const child = spawn("claude", ["-p", ...(iso ? [] : ["--bare"]), "--strict-mcp-config", ...iris, "--model", MODEL, "--append-system-prompt-file", sysFile, "--tools", "", "--output-format", "json", "--no-session-persistence"], { stdio: ["pipe", "pipe", "pipe"], env: evalEnv() });
+    const child = spawn("claude", ["-p", ...(iso ? [] : POOLED ? ["--bare"] : KEYCHAIN_FLAGS), "--strict-mcp-config", ...iris, "--model", MODEL, "--append-system-prompt-file", sysFile, "--tools", "", "--output-format", "json", "--no-session-persistence"], { stdio: ["pipe", "pipe", "pipe"], env: evalEnv() });
     child.on("error", (e) => {
       fs.rmSync(dir, { recursive: true, force: true });
       reject(e);
